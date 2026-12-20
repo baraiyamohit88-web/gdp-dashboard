@@ -3,6 +3,7 @@ import yfinance as yf
 import pandas as pd
 import numpy as np
 import requests
+import time
 from io import StringIO
 
 st.set_page_config(
@@ -15,17 +16,24 @@ st.title("🤖 ANAND STOCK SCANNER PRO")
 st.subheader("NIFTY 500 | SWING TRADING")
 
 st.info(
-    "આ સ્કેનર ટેક્નિકલ એનાલિસિસ માટે છે. "
-    "BUY સિગ્નલ ખરીદીનો આદેશ નથી."
+    "ગુજરાતી + English Dashboard | "
+    "Technical Analysis Only"
 )
 
-@st.cache_data(ttl=3600)
+
+# GET NIFTY 500 STOCK LIST
+
+@st.cache_data(ttl=86400)
 def get_stocks():
 
-    url = "https://www.niftyindices.com/Index_Constituent/ind_nifty500list.csv"
+    url = (
+        "https://www.niftyindices.com/"
+        "Index_Constituent/ind_nifty500list.csv"
+    )
 
     headers = {
-        "User-Agent": "Mozilla/5.0"
+        "User-Agent": "Mozilla/5.0",
+        "Accept": "text/csv,*/*"
     }
 
     response = requests.get(
@@ -36,48 +44,98 @@ def get_stocks():
 
     response.raise_for_status()
 
-    df = pd.read_csv(StringIO(response.text))
+    df = pd.read_csv(
+        StringIO(response.text),
+        sep=",",
+        engine="python",
+        on_bad_lines="skip"
+    )
 
-    return [
-        str(x).strip() + ".NS"
-        for x in df["Symbol"].dropna()
+    df.columns = (
+        df.columns.str.strip().str.replace("\ufeff", "")
+    )
+
+    if "Symbol" not in df.columns:
+        raise ValueError(
+            "CSVમાં Symbol column મળ્યો નથી. "
+            "Nifty Indices ડેટા તપાસો."
+        )
+
+    stocks = (
+        df["Symbol"]
+        .dropna()
+        .astype(str)
+        .str.strip()
+    )
+
+    stocks = stocks[
+        stocks.str.match(r"^[A-Za-z0-9&-]+$")
     ]
 
+    stocks = stocks.drop_duplicates()
 
-def calculate_rsi(series):
+    if len(stocks) < 400:
+        raise ValueError(
+            f"અપૂરતી શેર યાદી મળી: {len(stocks)}"
+        )
 
-    delta = series.diff()
+    return [s + ".NS" for s in stocks]
+
+
+# RSI CALCULATION
+
+def calculate_rsi(close):
+
+    delta = close.diff()
 
     gain = delta.clip(lower=0)
+
     loss = -delta.clip(upper=0)
 
     avg_gain = gain.ewm(
         alpha=1/14,
-        min_periods=14
+        min_periods=14,
+        adjust=False
     ).mean()
 
     avg_loss = loss.ewm(
         alpha=1/14,
-        min_periods=14
+        min_periods=14,
+        adjust=False
     ).mean()
 
     rs = avg_gain / avg_loss.replace(0, np.nan)
 
-    rsi = 100 - (100 / (1 + rs))
+    return 100 - (100 / (1 + rs))
 
-    return rsi
 
+# EXTRACT STOCK DATA
+
+def extract_stock(downloaded, symbol, batch):
+
+    if len(batch) == 1:
+        return downloaded
+
+    if isinstance(downloaded.columns, pd.MultiIndex):
+
+        if symbol in downloaded.columns.get_level_values(0):
+            return downloaded[symbol]
+
+        if symbol in downloaded.columns.get_level_values(1):
+            return downloaded.xs(
+                symbol,
+                axis=1,
+                level=1
+            )
+
+    return pd.DataFrame()
+
+
+# STOCK ANALYSIS
 
 def analyze_stock(symbol, data):
 
     try:
-
-        if isinstance(data.columns, pd.MultiIndex):
-            data = data.xs(
-                symbol,
-                axis=1,
-                level=0
-            )
 
         data = data.dropna(subset=["Close"])
 
@@ -85,6 +143,7 @@ def analyze_stock(symbol, data):
             return None
 
         close = data["Close"]
+
         volume = data["Volume"]
 
         price = float(close.iloc[-1])
@@ -104,12 +163,18 @@ def analyze_stock(symbol, data):
 
         current_volume = volume.iloc[-1]
 
-        volume_ratio = (
-            current_volume / avg_volume
-            if avg_volume > 0 else 0
-        )
+        if pd.isna(avg_volume) or avg_volume <= 0:
+            return None
 
-        trend = price > dma50 and price > dma200
+        volume_ratio = current_volume / avg_volume
+
+        if pd.isna(rsi):
+            return None
+
+        trend = (
+            price > dma50
+            and price > dma200
+        )
 
         entry = price > ema21
 
@@ -121,20 +186,23 @@ def analyze_stock(symbol, data):
             and 50 <= rsi <= 70
             and volume_ok
         ):
+
             signal = "BUY"
 
         elif trend and rsi >= 45:
+
             signal = "WATCH"
 
         else:
+
             signal = "AVOID"
 
         return {
             "Stock": symbol.replace(".NS", ""),
             "Price": round(price, 2),
-            "21 EMA": round(ema21, 2),
-            "50 DMA": round(dma50, 2),
-            "200 DMA": round(dma200, 2),
+            "21 EMA": round(float(ema21), 2),
+            "50 DMA": round(float(dma50), 2),
+            "200 DMA": round(float(dma200), 2),
             "RSI": round(float(rsi), 2),
             "Volume Ratio": round(float(volume_ratio), 2),
             "Signal": signal
@@ -144,20 +212,21 @@ def analyze_stock(symbol, data):
         return None
 
 
-@st.cache_data(ttl=1800)
+# MARKET SCANNER
+
 def scan_market():
 
     stocks = get_stocks()
 
     results = []
 
+    total = len(stocks)
+
     progress = st.progress(0)
 
     status = st.empty()
 
-    batch_size = 50
-
-    total = len(stocks)
+    batch_size = 25
 
     for start in range(0, total, batch_size):
 
@@ -171,7 +240,7 @@ def scan_market():
                 interval="1d",
                 auto_adjust=True,
                 group_by="ticker",
-                threads=True,
+                threads=False,
                 progress=False,
                 timeout=30
             )
@@ -183,10 +252,14 @@ def scan_market():
 
                 try:
 
-                    if len(batch) == 1:
-                        stock_data = downloaded
-                    else:
-                        stock_data = downloaded[symbol]
+                    stock_data = extract_stock(
+                        downloaded,
+                        symbol,
+                        batch
+                    )
+
+                    if stock_data.empty:
+                        continue
 
                     result = analyze_stock(
                         symbol,
@@ -207,89 +280,28 @@ def scan_market():
         progress.progress(done / total)
 
         status.write(
-            f"Scanning: {done}/{total} stocks"
+            f"Scanning NIFTY 500: {done}/{total}"
         )
 
     progress.empty()
+
     status.empty()
 
     return pd.DataFrame(results)
 
 
-if st.button("🔍 SCAN NIFTY 500"):
+# DASHBOARD
+
+st.divider()
+
+st.subheader("📊 NIFTY 500 STOCK SCANNER")
+
+if st.button(
+    "🔍 SCAN NIFTY 500",
+    use_container_width=True
+):
 
     try:
 
         with st.spinner(
-            "NIFTY 500 સ્કેન થઈ રહ્યું છે..."
-        ):
-
-            df = scan_market()
-
-        if df.empty:
-
-            st.error(
-                "ડેટા મળ્યો નથી. થોડા સમય પછી ફરી પ્રયાસ કરો."
-            )
-
-        else:
-
-            st.success(
-                f"સ્કેન પૂર્ણ! {len(df)} શેરનું વિશ્લેષણ થયું."
-            )
-
-            buy = df[df["Signal"] == "BUY"]
-
-            watch = df[df["Signal"] == "WATCH"]
-
-            avoid = df[df["Signal"] == "AVOID"]
-
-            c1, c2, c3 = st.columns(3)
-
-            c1.metric("BUY 🟢", len(buy))
-
-            c2.metric("WATCH 🟡", len(watch))
-
-            c3.metric("AVOID 🔴", len(avoid))
-
-            st.subheader("🟢 BUY STOCKS")
-
-            st.dataframe(
-                buy,
-                use_container_width=True,
-                hide_index=True
-            )
-
-            st.subheader("🟡 WATCH STOCKS")
-
-            st.dataframe(
-                watch,
-                use_container_width=True,
-                hide_index=True
-            )
-
-            st.subheader("🔴 AVOID STOCKS")
-
-            st.dataframe(
-                avoid,
-                use_container_width=True,
-                hide_index=True
-            )
-
-            csv = df.to_csv(index=False).encode("utf-8")
-
-            st.download_button(
-                "📥 DOWNLOAD SCAN REPORT",
-                csv,
-                "ANAND_STOCK_SCANNER.csv",
-                "text/csv"
-            )
-
-    except Exception as e:
-
-        st.error(f"Error: {e}")
-
-st.caption(
-    "ANAND STOCK SCANNER PRO | "
-    "Technical Screening Only | Not Financial Advice"
-)
+            "શેરનું સ્કેન
