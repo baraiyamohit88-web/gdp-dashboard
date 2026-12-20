@@ -304,4 +304,47 @@ if st.button(
     try:
 
         with st.spinner(
-     "શેરનું સ્કેનિંગ ચાલુ છે. રાહ જુઓ."
+     if st.button("🔍 SCAN NIFTY 500", use_container_width=True):
+
+    try:
+        with st.spinner("શેરનું સ્કેનિંગ ચાલુ છે. રાહ જુઓ."):
+            df = scan_market()
+
+        if df.empty:
+            st.error("ડેટા મળ્યો નથી. ફરી પ્રયાસ કરો.")
+
+        else:
+            st.success(
+                f"સ્કેન પૂર્ણ: {len(df)} શેરનું વિશ્લેષણ થયું."
+            )
+
+            buy = df[df["Signal"] == "BUY"]
+            watch = df[df["Signal"] == "WATCH"]
+            avoid = df[df["Signal"] == "AVOID"]
+
+            c1, c2, c3 = st.columns(3)
+
+            c1.metric("BUY 🟢", len(buy))
+            c2.metric("WATCH 🟡", len(watch))
+            c3.metric("AVOID 🔴", len(avoid))
+
+            st.subheader("🟢 BUY STOCKS")
+            st.dataframe(buy, use_container_width=True)
+
+            st.subheader("🟡 WATCH STOCKS")
+            st.dataframe(watch, use_container_width=True)
+
+            st.subheader("🔴 AVOID STOCKS")
+            st.dataframe(avoid, use_container_width=True)
+
+            st.download_button(
+                "📥 DOWNLOAD REPORT",
+                df.to_csv(index=False).encode("utf-8-sig"),
+                "ANAND_STOCK_SCANNER.csv",
+                "text/csv"
+            )
+
+    except Exception as e:
+        st.error(f"ERROR: {e}")
+
+st.caption("ANAND STOCK SCANNER PRO | Technical Screening Only")
