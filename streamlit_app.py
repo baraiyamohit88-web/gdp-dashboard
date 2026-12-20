@@ -1,151 +1,180 @@
 import streamlit as st
+import yfinance as yf
 import pandas as pd
-import math
-from pathlib import Path
+import numpy as np
+from datetime import datetime
 
-# Set the title and favicon that appear in the Browser's tab bar.
 st.set_page_config(
-    page_title='GDP dashboard',
-    page_icon=':earth_americas:', # This is an emoji shortcode. Could be a URL too.
+    page_title="ANAND STOCK SCANNER",
+    page_icon="📈",
+    layout="wide"
 )
 
-# -----------------------------------------------------------------------------
-# Declare some useful functions.
+st.title("🤖 ANAND STOCK SCANNER PRO")
+st.subheader("NIFTY 500 | Swing Trading")
+st.caption("ગુજરાતી + English Dashboard")
 
-@st.cache_data
-def get_gdp_data():
-    """Grab GDP data from a CSV file.
+st.info("આ સ્કેનર ટેક્નિકલ એનાલિસિસ માટે છે. BUY સિગ્નલ ખરીદીનો આદેશ નથી.")
 
-    This uses caching to avoid having to read the file every time. If we were
-    reading from an HTTP endpoint instead of a file, it's a good idea to set
-    a maximum age to the cache with the TTL argument: @st.cache_data(ttl='1d')
-    """
+@st.cache_data(ttl=1800)
+def get_stocks():
+    url = "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv"
+    df = pd.read_csv(url)
+    return df["Symbol"].dropna().tolist()
 
-    # Instead of a CSV on disk, you could read from an HTTP endpoint here too.
-    DATA_FILENAME = Path(__file__).parent/'data/gdp_data.csv'
-    raw_gdp_df = pd.read_csv(DATA_FILENAME)
 
-    MIN_YEAR = 1960
-    MAX_YEAR = 2022
+def scan_stock(symbol):
 
-    # The data above has columns like:
-    # - Country Name
-    # - Country Code
-    # - [Stuff I don't care about]
-    # - GDP for 1960
-    # - GDP for 1961
-    # - GDP for 1962
-    # - ...
-    # - GDP for 2022
-    #
-    # ...but I want this instead:
-    # - Country Name
-    # - Country Code
-    # - Year
-    # - GDP
-    #
-    # So let's pivot all those year-columns into two: Year and GDP
-    gdp_df = raw_gdp_df.melt(
-        ['Country Code'],
-        [str(x) for x in range(MIN_YEAR, MAX_YEAR + 1)],
-        'Year',
-        'GDP',
+    df = yf.download(
+        symbol + ".NS",
+        period="1y",
+        interval="1d",
+        auto_adjust=True,
+        progress=False
     )
 
-    # Convert years from string to integers
-    gdp_df['Year'] = pd.to_numeric(gdp_df['Year'])
+    if df.empty or len(df) < 210:
+        return None
 
-    return gdp_df
+    close = df["Close"].squeeze()
+    high = df["High"].squeeze()
+    low = df["Low"].squeeze()
+    volume = df["Volume"].squeeze()
 
-gdp_df = get_gdp_data()
+    price = float(close.iloc[-1])
 
-# -----------------------------------------------------------------------------
-# Draw the actual page
+    ema21 = close.ewm(span=21, adjust=False).mean().iloc[-1]
+    dma50 = close.rolling(50).mean().iloc[-1]
+    dma200 = close.rolling(200).mean().iloc[-1]
 
-# Set the title that appears at the top of the page.
-'''
-# :earth_americas: GDP dashboard
+    avg_volume = volume.rolling(20).mean().iloc[-1]
+    current_volume = volume.iloc[-1]
 
-Browse GDP data from the [World Bank Open Data](https://data.worldbank.org/) website. As you'll
-notice, the data only goes to 2022 right now, and datapoints for certain years are often missing.
-But it's otherwise a great (and did I mention _free_?) source of data.
-'''
+    delta = close.diff()
+    gain = delta.clip(lower=0)
+    loss = -delta.clip(upper=0)
 
-# Add some spacing
-''
-''
+    ag = gain.ewm(alpha=1/14, min_periods=14).mean()
+    al = loss.ewm(alpha=1/14, min_periods=14).mean()
 
-min_value = gdp_df['Year'].min()
-max_value = gdp_df['Year'].max()
+    rs = ag / al.replace(0, np.nan)
+    rsi = (100 - 100/(1+rs)).iloc[-1]
 
-from_year, to_year = st.slider(
-    'Which years are you interested in?',
-    min_value=min_value,
-    max_value=max_value,
-    value=[min_value, max_value])
+    previous = close.shift(1)
 
-countries = gdp_df['Country Code'].unique()
+    tr = pd.concat([
+        high-low,
+        abs(high-previous),
+        abs(low-previous)
+    ], axis=1).max(axis=1)
 
-if not len(countries):
-    st.warning("Select at least one country")
+    atr = tr.rolling(14).mean().iloc[-1]
 
-selected_countries = st.multiselect(
-    'Which countries would you like to view?',
-    countries,
-    ['DEU', 'FRA', 'GBR', 'BRA', 'MEX', 'JPN'])
+    values = [price, ema21, dma50, dma200,
+              avg_volume, current_volume, rsi, atr]
 
-''
-''
-''
+    if not np.isfinite(values).all() or atr <= 0:
+        return None
 
-# Filter the data
-filtered_gdp_df = gdp_df[
-    (gdp_df['Country Code'].isin(selected_countries))
-    & (gdp_df['Year'] <= to_year)
-    & (from_year <= gdp_df['Year'])
-]
+    entry = price
+    stop = entry - (1.5 * atr)
+    risk = entry - stop
 
-st.header('GDP over time', divider='gray')
+    target1 = entry + (2 * risk)
+    target2 = entry + (3 * risk)
 
-''
+    if (price > ema21 and price > dma50
+        and price > dma200 and dma50 > dma200
+        and rsi > 50 and current_volume > avg_volume):
 
-st.line_chart(
-    filtered_gdp_df,
-    x='Year',
-    y='GDP',
-    color='Country Code',
-)
+        signal = "BUY CANDIDATE"
 
-''
-''
+    elif price > dma200 and dma50 > dma200 and rsi > 45:
+        signal = "WATCH"
+
+    else:
+        signal = "AVOID"
+
+    return {
+        "શેર / Stock": symbol,
+        "CMP": round(price, 2),
+        "21 EMA": round(ema21, 2),
+        "50 DMA": round(dma50, 2),
+        "200 DMA": round(dma200, 2),
+        "RSI": round(rsi, 2),
+        "Volume": int(current_volume),
+        "Average Volume": int(avg_volume),
+        "Entry Reference": round(entry, 2),
+        "Stop Loss": round(stop, 2),
+        "Target 1": round(target1, 2),
+        "Target 2": round(target2, 2),
+        "Signal": signal,
+        "Data Date": str(df.index[-1].date())
+    }
 
 
-first_year = gdp_df[gdp_df['Year'] == from_year]
-last_year = gdp_df[gdp_df['Year'] == to_year]
+if st.button("🔍 SCAN NIFTY 500", type="primary"):
 
-st.header(f'GDP in {to_year}', divider='gray')
+    try:
+        symbols = get_stocks()
+        results = []
 
-''
+        progress = st.progress(0)
+        status = st.empty()
 
-cols = st.columns(4)
+        for i, symbol in enumerate(symbols):
 
-for i, country in enumerate(selected_countries):
-    col = cols[i % len(cols)]
+            try:
+                result = scan_stock(symbol)
+                if result:
+                    results.append(result)
+            except Exception:
+                pass
 
-    with col:
-        first_gdp = first_year[first_year['Country Code'] == country]['GDP'].iat[0] / 1000000000
-        last_gdp = last_year[last_year['Country Code'] == country]['GDP'].iat[0] / 1000000000
+            progress.progress((i+1)/len(symbols))
+            status.write(f"Scanning: {symbol} ({i+1}/{len(symbols)})")
 
-        if math.isnan(first_gdp):
-            growth = 'n/a'
-            delta_color = 'off'
+        if results:
+
+            df = pd.DataFrame(results)
+
+            buy = df[df["Signal"] == "BUY CANDIDATE"]
+            watch = df[df["Signal"] == "WATCH"]
+            avoid = df[df["Signal"] == "AVOID"]
+
+            st.success("Scanning Completed!")
+
+            a, b, c = st.columns(3)
+            a.metric("BUY CANDIDATES", len(buy))
+            b.metric("WATCHLIST", len(watch))
+            c.metric("AVOID", len(avoid))
+
+            st.subheader("🟢 BUY CANDIDATES")
+            st.dataframe(buy, use_container_width=True)
+
+            st.subheader("🟡 WATCHLIST")
+            st.dataframe(watch, use_container_width=True)
+
+            st.subheader("🔴 AVOID")
+            st.dataframe(avoid, use_container_width=True)
+
+            st.download_button(
+                "📥 DOWNLOAD FULL REPORT",
+                df.to_csv(index=False).encode("utf-8-sig"),
+                "ANAND_STOCK_SCANNER.csv",
+                "text/csv"
+            )
+
+            st.caption(
+                "Report generated: " +
+                datetime.now().strftime("%d-%m-%Y %H:%M")
+            )
+
         else:
-            growth = f'{last_gdp / first_gdp:,.2f}x'
-            delta_color = 'normal'
+            st.error("Market data unavailable. Please try again.")
 
-        st.metric(
-            label=f'{country} GDP',
-            value=f'{last_gdp:,.0f}B',
-            delta=growth,
-            delta_color=delta_color
-        )
+    except Exception as e:
+        st.error(f"Error: {e}")
+
+st.divider()
+st.caption("ANAND STOCK SCANNER PRO | Technical Screening Only")
