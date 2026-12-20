@@ -3,7 +3,6 @@ import yfinance as yf
 import pandas as pd
 import numpy as np
 import requests
-import time
 from io import StringIO
 
 st.set_page_config(
@@ -12,29 +11,16 @@ st.set_page_config(
     layout="wide"
 )
 
-st.title("🤖 ANAND STOCK SCANNER PRO")
-st.subheader("NIFTY 500 | SWING TRADING")
-
-st.info(
-    "ગુજરાતી + English Dashboard | "
-    "Technical Analysis Only"
-)
-
-
-# GET NIFTY 500 STOCK LIST
+st.title("ANAND STOCK SCANNER PRO")
+st.subheader("NIFTY 500 SWING TRADING")
+st.write("Gujarati + English Dashboard")
 
 @st.cache_data(ttl=86400)
 def get_stocks():
 
-    url = (
-        "https://www.niftyindices.com/"
-        "Index_Constituent/ind_nifty500list.csv"
-    )
+    url = "https://www.niftyindices.com/Index_Constituent/ind_nifty500list.csv"
 
-    headers = {
-        "User-Agent": "Mozilla/5.0",
-        "Accept": "text/csv,*/*"
-    }
+    headers = {"User-Agent": "Mozilla/5.0"}
 
     response = requests.get(
         url,
@@ -51,45 +37,28 @@ def get_stocks():
         on_bad_lines="skip"
     )
 
-    df.columns = (
-        df.columns.str.strip().str.replace("\ufeff", "")
-    )
+    df.columns = df.columns.str.strip()
 
     if "Symbol" not in df.columns:
-        raise ValueError(
-            "CSVમાં Symbol column મળ્યો નથી. "
-            "Nifty Indices ડેટા તપાસો."
-        )
+        raise ValueError("Symbol column not found")
 
-    stocks = (
-        df["Symbol"]
-        .dropna()
-        .astype(str)
-        .str.strip()
-    )
+    symbols = df["Symbol"].dropna().astype(str).str.strip()
 
-    stocks = stocks[
-        stocks.str.match(r"^[A-Za-z0-9&-]+$")
-    ]
+    symbols = symbols[
+        symbols.str.match(r"^[A-Za-z0-9&-]+$")
+    ].drop_duplicates()
 
-    stocks = stocks.drop_duplicates()
+    if len(symbols) < 400:
+        raise ValueError("Incomplete NIFTY 500 list")
 
-    if len(stocks) < 400:
-        raise ValueError(
-            f"અપૂરતી શેર યાદી મળી: {len(stocks)}"
-        )
+    return [s + ".NS" for s in symbols]
 
-    return [s + ".NS" for s in stocks]
-
-
-# RSI CALCULATION
 
 def calculate_rsi(close):
 
     delta = close.diff()
 
     gain = delta.clip(lower=0)
-
     loss = -delta.clip(upper=0)
 
     avg_gain = gain.ewm(
@@ -109,42 +78,18 @@ def calculate_rsi(close):
     return 100 - (100 / (1 + rs))
 
 
-# EXTRACT STOCK DATA
-
-def extract_stock(downloaded, symbol, batch):
-
-    if len(batch) == 1:
-        return downloaded
-
-    if isinstance(downloaded.columns, pd.MultiIndex):
-
-        if symbol in downloaded.columns.get_level_values(0):
-            return downloaded[symbol]
-
-        if symbol in downloaded.columns.get_level_values(1):
-            return downloaded.xs(
-                symbol,
-                axis=1,
-                level=1
-            )
-
-    return pd.DataFrame()
-
-
-# STOCK ANALYSIS
-
 def analyze_stock(symbol, data):
 
     try:
 
-        data = data.dropna(subset=["Close"])
-
-        if len(data) < 200:
+        if isinstance(data.columns, pd.MultiIndex):
             return None
 
-        close = data["Close"]
-
+        close = data["Close"].dropna()
         volume = data["Volume"]
+
+        if len(close) < 200:
+            return None
 
         price = float(close.iloc[-1])
 
@@ -163,46 +108,38 @@ def analyze_stock(symbol, data):
 
         current_volume = volume.iloc[-1]
 
-        if pd.isna(avg_volume) or avg_volume <= 0:
+        if not np.isfinite([
+            price, ema21, dma50, dma200, rsi, avg_volume
+        ]).all():
+            return None
+
+        if avg_volume <= 0:
             return None
 
         volume_ratio = current_volume / avg_volume
 
-        if pd.isna(rsi):
-            return None
-
-        trend = (
-            price > dma50
-            and price > dma200
-        )
-
-        entry = price > ema21
-
-        volume_ok = volume_ratio >= 1.2
-
         if (
-            trend
-            and entry
+            price > ema21
+            and price > dma50
+            and price > dma200
+            and dma50 > dma200
             and 50 <= rsi <= 70
-            and volume_ok
+            and volume_ratio >= 1.2
         ):
-
             signal = "BUY"
 
-        elif trend and rsi >= 45:
-
+        elif price > dma200 and dma50 > dma200 and rsi >= 45:
             signal = "WATCH"
 
         else:
-
             signal = "AVOID"
 
         return {
             "Stock": symbol.replace(".NS", ""),
-            "Price": round(price, 2),
-            "21 EMA": round(float(ema21), 2),
-            "50 DMA": round(float(dma50), 2),
-            "200 DMA": round(float(dma200), 2),
+            "CMP": round(price, 2),
+            "EMA21": round(float(ema21), 2),
+            "DMA50": round(float(dma50), 2),
+            "DMA200": round(float(dma200), 2),
             "RSI": round(float(rsi), 2),
             "Volume Ratio": round(float(volume_ratio), 2),
             "Signal": signal
@@ -212,21 +149,19 @@ def analyze_stock(symbol, data):
         return None
 
 
-# MARKET SCANNER
-
 def scan_market():
 
     stocks = get_stocks()
 
     results = []
 
-    total = len(stocks)
-
     progress = st.progress(0)
 
     status = st.empty()
 
-    batch_size = 25
+    batch_size = 20
+
+    total = len(stocks)
 
     for start in range(0, total, batch_size):
 
@@ -241,8 +176,7 @@ def scan_market():
                 auto_adjust=True,
                 group_by="ticker",
                 threads=False,
-                progress=False,
-                timeout=30
+                progress=False
             )
 
             if downloaded.empty:
@@ -252,14 +186,10 @@ def scan_market():
 
                 try:
 
-                    stock_data = extract_stock(
-                        downloaded,
-                        symbol,
-                        batch
-                    )
-
-                    if stock_data.empty:
-                        continue
+                    if len(batch) == 1:
+                        stock_data = downloaded
+                    else:
+                        stock_data = downloaded[symbol]
 
                     result = analyze_stock(
                         symbol,
@@ -273,78 +203,80 @@ def scan_market():
                     continue
 
         except Exception:
-            pass
+            continue
 
         done = min(start + batch_size, total)
 
         progress.progress(done / total)
 
         status.write(
-            f"Scanning NIFTY 500: {done}/{total}"
+            "Scanning stocks: "
+            + str(done)
+            + "/"
+            + str(total)
         )
 
     progress.empty()
-
     status.empty()
 
     return pd.DataFrame(results)
 
 
-# DASHBOARD
-
 st.divider()
 
-st.subheader("📊 NIFTY 500 STOCK SCANNER")
-
-if st.button(
-    "🔍 SCAN NIFTY 500",
-    use_container_width=True
-):
+if st.button("SCAN NIFTY 500", type="primary"):
 
     try:
 
-        with st.spinner(
-     if st.button("🔍 SCAN NIFTY 500", use_container_width=True):
+        with st.spinner("Scanning NIFTY 500..."):
 
-    try:
-        with st.spinner("શેરનું સ્કેનિંગ ચાલુ છે. રાહ જુઓ."):
             df = scan_market()
 
         if df.empty:
-            st.error("ડેટા મળ્યો નથી. ફરી પ્રયાસ કરો.")
+
+            st.error("No stock data received. Try again later.")
 
         else:
-            st.success(
-                f"સ્કેન પૂર્ણ: {len(df)} શેરનું વિશ્લેષણ થયું."
-            )
 
             buy = df[df["Signal"] == "BUY"]
             watch = df[df["Signal"] == "WATCH"]
             avoid = df[df["Signal"] == "AVOID"]
 
-            c1, c2, c3 = st.columns(3)
+            st.success("Scanning completed!")
 
-            c1.metric("BUY 🟢", len(buy))
-            c2.metric("WATCH 🟡", len(watch))
-            c3.metric("AVOID 🔴", len(avoid))
+            col1, col2, col3 = st.columns(3)
 
-            st.subheader("🟢 BUY STOCKS")
+            col1.metric("BUY", len(buy))
+            col2.metric("WATCH", len(watch))
+            col3.metric("AVOID", len(avoid))
+
+            st.subheader("BUY CANDIDATES")
             st.dataframe(buy, use_container_width=True)
 
-            st.subheader("🟡 WATCH STOCKS")
+            st.subheader("WATCHLIST")
             st.dataframe(watch, use_container_width=True)
 
-            st.subheader("🔴 AVOID STOCKS")
+            st.subheader("AVOID")
             st.dataframe(avoid, use_container_width=True)
 
+            csv = df.to_csv(
+                index=False
+            ).encode("utf-8-sig")
+
             st.download_button(
-                "📥 DOWNLOAD REPORT",
-                df.to_csv(index=False).encode("utf-8-sig"),
+                "DOWNLOAD REPORT",
+                csv,
                 "ANAND_STOCK_SCANNER.csv",
                 "text/csv"
             )
 
     except Exception as e:
-        st.error(f"ERROR: {e}")
 
-st.caption("ANAND STOCK SCANNER PRO | Technical Screening Only")
+        st.error(str(e))
+
+
+st.divider()
+
+st.caption(
+    "ANAND STOCK SCANNER PRO | Technical Screening Only"
+)
