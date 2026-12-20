@@ -3,24 +3,25 @@ import yfinance as yf
 import pandas as pd
 import numpy as np
 import requests
+import time
 from io import StringIO
 
 st.set_page_config(
-    page_title="ANAND STOCK SCANNER PRO V8.0",
+    page_title="ANAND STOCK SCANNER V8.1",
     page_icon="📈",
     layout="wide"
 )
 
-st.title("ANAND STOCK SCANNER PRO V8.0")
-st.subheader("NIFTY 500 COMBINED SWING SCANNER")
+st.title("ANAND STOCK SCANNER PRO V8.1")
+st.subheader("NIFTY 500 ADVANCED SWING SCANNER")
 
 st.info(
-    "BUY + BREAKOUT | TOP 10 | ENTRY | STOP LOSS | TARGET"
+    "BUY | BREAKOUT | WATCH | EXIT | TOP 10"
 )
 
-# --------------------------------
-# NIFTY 500 STOCK LIST
-# --------------------------------
+# =====================================
+# STOCK LIST
+# =====================================
 
 @st.cache_data(ttl=86400)
 def get_stocks():
@@ -41,16 +42,25 @@ def get_stocks():
             response = requests.get(
                 url,
                 headers=headers,
-                timeout=20
+                timeout=25
             )
 
             response.raise_for_status()
 
-            df = pd.read_csv(
-                StringIO(response.content.decode("utf-8-sig"))
+            content = response.content.decode(
+                "utf-8-sig",
+                errors="replace"
             )
 
-            df.columns = df.columns.str.strip()
+            df = pd.read_csv(
+                StringIO(content),
+                engine="python",
+                on_bad_lines="skip"
+            )
+
+            df.columns = (
+                df.columns.astype(str).str.strip()
+            )
 
             if "Symbol" not in df.columns:
                 continue
@@ -60,8 +70,13 @@ def get_stocks():
                 .dropna()
                 .astype(str)
                 .str.strip()
-                .drop_duplicates()
             )
+
+            symbols = symbols[
+                symbols.str.match(
+                    r"^[A-Za-z0-9&-]+$"
+                )
+            ].drop_duplicates()
 
             if len(symbols) >= 400:
 
@@ -73,12 +88,14 @@ def get_stocks():
         except Exception:
             continue
 
-    raise ValueError("NIFTY 500 list unavailable")
+    raise ValueError(
+        "NIFTY 500 stock list could not be loaded"
+    )
 
 
-# --------------------------------
+# =====================================
 # RSI
-# --------------------------------
+# =====================================
 
 def calculate_rsi(close):
 
@@ -100,36 +117,108 @@ def calculate_rsi(close):
         adjust=False
     ).mean()
 
-    rs = avg_gain / avg_loss.replace(0, np.nan)
+    rs = avg_gain / avg_loss.replace(
+        0, np.nan
+    )
 
     return 100 - (100 / (1 + rs))
 
 
-# --------------------------------
+# =====================================
+# EXTRACT TICKER DATA
+# =====================================
+
+def extract_stock_data(downloaded, symbol):
+
+    if downloaded is None or downloaded.empty:
+        return None
+
+    if not isinstance(
+        downloaded.columns,
+        pd.MultiIndex
+    ):
+        return downloaded.copy()
+
+    for level in range(
+        downloaded.columns.nlevels
+    ):
+
+        values = downloaded.columns.get_level_values(
+            level
+        )
+
+        if symbol in values:
+
+            try:
+
+                result = downloaded.xs(
+                    symbol,
+                    axis=1,
+                    level=level
+                )
+
+                if isinstance(
+                    result.columns,
+                    pd.MultiIndex
+                ):
+                    result.columns = (
+                        result.columns.get_level_values(-1)
+                    )
+
+                return result
+
+            except Exception:
+                pass
+
+    return None
+
+
+# =====================================
 # STOCK ANALYSIS
-# --------------------------------
+# =====================================
 
 def analyse(symbol, data):
 
     try:
 
-        if isinstance(data.columns, pd.MultiIndex):
+        if data is None or data.empty:
             return None
 
-        data = data.dropna(subset=["Close"])
+        required = [
+            "Close",
+            "High",
+            "Low",
+            "Volume"
+        ]
+
+        if not all(
+            col in data.columns
+            for col in required
+        ):
+            return None
+
+        data = data.dropna(
+            subset=["Close", "High", "Low"]
+        )
 
         if len(data) < 252:
             return None
 
         close = data["Close"].astype(float)
 
-        volume = data["Volume"].fillna(0)
-
         high = data["High"].astype(float)
 
         low = data["Low"].astype(float)
 
+        volume = (
+            data["Volume"]
+            .fillna(0)
+            .astype(float)
+        )
+
         price = float(close.iloc[-1])
+
+        # EMA
 
         ema21 = close.ewm(
             span=21,
@@ -141,24 +230,38 @@ def analyse(symbol, data):
             adjust=False
         ).mean()
 
+        # DMA
+
         dma50 = close.rolling(50).mean()
 
         dma200 = close.rolling(200).mean()
+
+        # RSI
 
         rsi_series = calculate_rsi(close)
 
         rsi = float(rsi_series.iloc[-1])
 
-        avg_volume = volume.rolling(20).mean().iloc[-1]
+        # VOLUME
+
+        avg_volume = (
+            volume.rolling(20).mean().iloc[-1]
+        )
 
         volume_ratio = (
             float(volume.iloc[-1] / avg_volume)
             if avg_volume > 0 else 0
         )
 
-        high52 = float(high.tail(252).max())
+        # 52 WEEK HIGH
 
-        previous_high = float(high.iloc[-253:-1].max())
+        previous_high = float(
+            high.iloc[-253:-1].max()
+        )
+
+        high52 = float(
+            high.tail(252).max()
+        )
 
         current_ema21 = float(ema21.iloc[-1])
 
@@ -168,15 +271,11 @@ def analyse(symbol, data):
 
         current_dma200 = float(dma200.iloc[-1])
 
-        previous_ema50 = float(ema50.iloc[-2])
+        # =================================
+        # SIGNAL CONDITIONS
+        # =================================
 
-        # --------------------------------
-        # SIGNALS
-        # --------------------------------
-
-        exit_alert = (
-            price < current_ema50
-        )
+        exit_alert = price < current_ema50
 
         trend = (
             price > current_dma50
@@ -196,6 +295,10 @@ def analyse(symbol, data):
             and 50 <= rsi <= 70
             and volume_ratio >= 1.2
         )
+
+        # =================================
+        # SIGNAL
+        # =================================
 
         if exit_alert:
 
@@ -221,15 +324,24 @@ def analyse(symbol, data):
 
             signal = "AVOID"
 
-        # --------------------------------
-        # ENTRY / STOP / TARGET
-        # --------------------------------
+        # =================================
+        # ENTRY AND RISK REFERENCES
+        # =================================
 
         entry = price
 
-        stop = max(
+        recent_low = float(
+            low.tail(20).min()
+        )
+
+        stop = min(
             current_ema50,
-            price * 0.95
+            entry * 0.95
+        )
+
+        stop = max(
+            stop,
+            recent_low
         )
 
         risk = entry - stop
@@ -241,11 +353,9 @@ def analyse(symbol, data):
 
         target2 = entry + (risk * 3)
 
-        reward_risk = (target1 - entry) / risk
-
-        # --------------------------------
+        # =================================
         # RANKING SCORE
-        # --------------------------------
+        # =================================
 
         score = 0
 
@@ -284,8 +394,6 @@ def analyse(symbol, data):
 
             "Target 2": round(target2, 2),
 
-            "RR Ratio": round(reward_risk, 2),
-
             "21 EMA": round(current_ema21, 2),
 
             "50 EMA": round(current_ema50, 2),
@@ -310,9 +418,9 @@ def analyse(symbol, data):
         return None
 
 
-# --------------------------------
-# MARKET SCANNER
-# --------------------------------
+# =====================================
+# FULL MARKET SCANNER
+# =====================================
 
 def scan_market():
 
@@ -320,249 +428,358 @@ def scan_market():
 
     results = []
 
+    missing = []
+
+    total = len(stocks)
+
     progress = st.progress(0)
 
     status = st.empty()
 
-    total = len(stocks)
+    batch_size = 10
 
-    batch_size = 20
+    completed = 0
 
-    for start in range(0, total, batch_size):
+    for start in range(
+        0,
+        total,
+        batch_size
+    ):
 
-        batch = stocks[start:start + batch_size]
+        batch = stocks[
+            start:start + batch_size
+        ]
 
-        try:
+        downloaded = None
 
-            downloaded = yf.download(
-                batch,
-                period="2y",
-                interval="1d",
-                group_by="ticker",
-                auto_adjust=True,
-                threads=False,
-                progress=False,
-                timeout=20
-            )
+        success = False
 
-            if downloaded.empty:
-                continue
+        for attempt in range(2):
 
-            for symbol in batch:
+            try:
 
-                try:
+                downloaded = yf.download(
+                    batch,
+                    period="2y",
+                    interval="1d",
+                    group_by="ticker",
+                    auto_adjust=True,
+                    threads=False,
+                    progress=False,
+                    timeout=30
+                )
 
-                    if len(batch) == 1:
+                if (
+                    downloaded is not None
+                    and not downloaded.empty
+                ):
 
-                        stock_data = downloaded
+                    success = True
+                    break
 
-                    else:
+            except Exception:
+                pass
 
-                        stock_data = downloaded[symbol]
+            time.sleep(2)
 
-                    result = analyse(
-                        symbol,
-                        stock_data
-                    )
+        for symbol in batch:
 
-                    if result:
-                        results.append(result)
+            stock_data = None
 
-                except Exception:
-                    continue
+            if success:
 
-        except Exception:
-            continue
+                stock_data = extract_stock_data(
+                    downloaded,
+                    symbol
+                )
 
-        done = min(
-            start + batch_size,
-            total
+            if stock_data is not None:
+
+                result = analyse(
+                    symbol,
+                    stock_data
+                )
+
+                if result:
+
+                    results.append(result)
+
+                else:
+
+                    missing.append({
+                        "Stock": symbol,
+                        "Reason": "Insufficient or invalid data"
+                    })
+
+            else:
+
+                missing.append({
+                    "Stock": symbol,
+                    "Reason": "Download failed"
+                })
+
+        completed += len(batch)
+
+        progress.progress(
+            min(completed / total, 1.0)
         )
-
-        progress.progress(done / total)
 
         status.write(
-            f"Scanning {done}/{total}"
+            f"Processed {completed}/{total} | "
+            f"Analysed {len(results)}"
         )
+
+        time.sleep(0.5)
 
     progress.empty()
 
     status.empty()
 
-    return pd.DataFrame(results)
+    return (
+        pd.DataFrame(results),
+        pd.DataFrame(missing),
+        total
+    )
 
 
-# --------------------------------
+# =====================================
 # DASHBOARD
-# --------------------------------
+# =====================================
 
 if st.button(
-    "SCAN NIFTY 500",
+    "SCAN FULL NIFTY 500",
     type="primary",
     use_container_width=True
 ):
 
     try:
 
-        with st.spinner("Scanning NIFTY 500..."):
+        with st.spinner(
+            "Scanning complete NIFTY 500..."
+        ):
 
-            df = scan_market()
+            df, missing, total = scan_market()
 
-        if df.empty:
+        st.session_state["scanner_data"] = df
 
-            st.error("No stock data received")
+        st.session_state["missing_data"] = missing
 
-        else:
+        st.session_state["universe_total"] = total
 
-            st.session_state["scanner_data"] = df
+        st.success(
+            f"Scan completed. "
+            f"Universe: {total} | "
+            f"Analysed: {len(df)} | "
+            f"Missing: {len(missing)}"
+        )
 
-            st.success(
-                f"Successfully analysed {len(df)} stocks"
-            )
+    except Exception as e:
 
-    except Exception as error:
-
-        st.error(str(error))
+        st.error(
+            f"Scanner Error: {str(e)}"
+        )
 
 
-# --------------------------------
-# SHOW RESULTS
-# --------------------------------
+# =====================================
+# RESULTS
+# =====================================
 
 if "scanner_data" in st.session_state:
 
     df = st.session_state["scanner_data"]
 
-    buy = df[
-        df["Signal"].isin([
-            "BUY",
-            "BUY + BREAKOUT"
-        ])
-    ]
+    missing = st.session_state["missing_data"]
 
-    breakout = df[
-        df["Signal"].isin([
-            "BREAKOUT",
-            "BUY + BREAKOUT"
-        ])
-    ]
+    total = st.session_state["universe_total"]
 
-    watch = df[
-        df["Signal"] == "WATCH"
-    ]
+    if df.empty:
 
-    exits = df[
-        df["Signal"] == "EXIT"
-    ]
+        st.error("No valid stock data found.")
 
-    avoid = df[
-        df["Signal"] == "AVOID"
-    ]
+    else:
 
-    # TOP 10 COMBINED
+        buy = df[
+            df["Signal"].isin([
+                "BUY",
+                "BUY + BREAKOUT"
+            ])
+        ]
 
-    top10 = (
-        df[
+        breakout = df[
+            df["Signal"].isin([
+                "BREAKOUT",
+                "BUY + BREAKOUT"
+            ])
+        ]
+
+        watch = df[
+            df["Signal"] == "WATCH"
+        ]
+
+        exits = df[
+            df["Signal"] == "EXIT"
+        ]
+
+        avoid = df[
+            df["Signal"] == "AVOID"
+        ]
+
+        candidates = df[
             df["Signal"].isin([
                 "BUY",
                 "BREAKOUT",
                 "BUY + BREAKOUT"
             ])
         ]
-        .sort_values(
+
+        top10 = candidates.sort_values(
             ["Score", "Volume Ratio", "RSI"],
             ascending=[False, False, False]
+        ).head(10)
+
+        # SUMMARY
+
+        st.subheader("MARKET SUMMARY")
+
+        a, b, c, d = st.columns(4)
+
+        a.metric("BUY", len(buy))
+
+        b.metric("BREAKOUT", len(breakout))
+
+        c.metric("WATCH", len(watch))
+
+        d.metric("EXIT", len(exits))
+
+        # SCAN STATUS
+
+        st.subheader("SCAN STATUS")
+
+        x, y, z = st.columns(3)
+
+        x.metric("NIFTY 500 UNIVERSE", total)
+
+        y.metric("ANALYSED", len(df))
+
+        z.metric("MISSING", len(missing))
+
+        # TOP 10
+
+        st.subheader(
+            "🏆 TOP 10 COMBINED STOCKS"
         )
-        .head(10)
-    )
 
-    st.divider()
+        st.dataframe(
+            top10,
+            use_container_width=True,
+            hide_index=True
+        )
 
-    st.subheader("MARKET SUMMARY")
+        # BUY
 
-    a, b, c, d = st.columns(4)
+        st.subheader("🟢 BUY STOCKS")
 
-    a.metric("BUY", len(buy))
+        st.dataframe(
+            buy,
+            use_container_width=True,
+            hide_index=True
+        )
 
-    b.metric("BREAKOUT", len(breakout))
+        # BREAKOUT
 
-    c.metric("WATCH", len(watch))
+        st.subheader("🔵 BREAKOUT STOCKS")
 
-    d.metric("EXIT", len(exits))
+        st.dataframe(
+            breakout,
+            use_container_width=True,
+            hide_index=True
+        )
 
-    st.subheader("🏆 TOP 10 COMBINED STOCKS")
+        # EXIT
 
-    st.dataframe(
-        top10,
-        use_container_width=True,
-        hide_index=True
-    )
+        st.subheader(
+            "🔴 50 EMA EXIT ALERT"
+        )
 
-    st.subheader("🟢 BUY STOCKS")
+        st.dataframe(
+            exits,
+            use_container_width=True,
+            hide_index=True
+        )
 
-    st.dataframe(
-        buy,
-        use_container_width=True,
-        hide_index=True
-    )
+        # WATCH
 
-    st.subheader("🔵 BREAKOUT STOCKS")
+        st.subheader("🟡 WATCH STOCKS")
 
-    st.dataframe(
-        breakout,
-        use_container_width=True,
-        hide_index=True
-    )
+        st.dataframe(
+            watch,
+            use_container_width=True,
+            hide_index=True
+        )
 
-    st.subheader("🔴 50 EMA EXIT ALERT")
+        # AVOID
 
-    st.dataframe(
-        exits,
-        use_container_width=True,
-        hide_index=True
-    )
+        st.subheader("⚪ AVOID STOCKS")
 
-    st.subheader("🟡 WATCH STOCKS")
+        st.dataframe(
+            avoid,
+            use_container_width=True,
+            hide_index=True
+        )
 
-    st.dataframe(
-        watch,
-        use_container_width=True,
-        hide_index=True
-    )
+        # MISSING
 
-    st.subheader("⚪ AVOID STOCKS")
+        st.subheader(
+            "⚠️ MISSING / INVALID STOCK DATA"
+        )
 
-    st.dataframe(
-        avoid,
-        use_container_width=True,
-        hide_index=True
-    )
+        st.dataframe(
+            missing,
+            use_container_width=True,
+            hide_index=True
+        )
 
-    st.download_button(
-        "DOWNLOAD FULL REPORT",
-        df.to_csv(
-            index=False
-        ).encode("utf-8-sig"),
-        "ANAND_STOCK_SCANNER_V8.csv",
-        "text/csv",
-        use_container_width=True
-    )
+        # DOWNLOAD FULL
 
-    st.download_button(
-        "DOWNLOAD TOP 10",
-        top10.to_csv(
-            index=False
-        ).encode("utf-8-sig"),
-        "ANAND_TOP10.csv",
-        "text/csv",
-        use_container_width=True
-    )
+        st.download_button(
+            "DOWNLOAD FULL REPORT",
+            df.to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+            "ANAND_V81_FULL_REPORT.csv",
+            "text/csv",
+            use_container_width=True
+        )
+
+        # DOWNLOAD TOP10
+
+        st.download_button(
+            "DOWNLOAD TOP 10",
+            top10.to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+            "ANAND_V81_TOP10.csv",
+            "text/csv",
+            use_container_width=True
+        )
+
+        # DOWNLOAD MISSING
+
+        st.download_button(
+            "DOWNLOAD MISSING STOCKS",
+            missing.to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+            "ANAND_V81_MISSING.csv",
+            "text/csv",
+            use_container_width=True
+        )
 
 
 st.divider()
 
 st.caption(
-    "ANAND STOCK SCANNER PRO V8.0 | "
+    "ANAND STOCK SCANNER PRO V8.1 | "
     "Technical Screening Only | "
     "Data may be delayed"
 )
