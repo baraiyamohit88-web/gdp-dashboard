@@ -1,34 +1,32 @@
 import streamlit as st
-import pandas as pd
+import yfinance as yf
 
-st.set_page_config(page_title="ANAND STOCK SCANNER")
+st.set_page_config(layout="wide")
 
 st.title("ANAND STOCK SCANNER PRO")
 
-st.subheader("NIFTY 500 STOCK LIST TEST")
+st.success("Dashboard Ready")
 
-url = "https://www.niftyindices.com/Index_Constituent/ind_nifty500list.csv"
+if st.button("TEST YAHOO FINANCE"):
 
-if st.button("LOAD NIFTY 500 STOCKS"):
+    with st.spinner("Loading stock data..."):
 
-    try:
-        df = pd.read_csv(url)
-
-        df.columns = df.columns.str.strip()
-
-        if "Symbol" in df.columns:
-            st.success("NIFTY 500 LIST LOADED")
-
-            st.write("Total Stocks:", len(df))
-
-            st.dataframe(
-                df[["Symbol", "Company Name"]],
-                use_container_width=True
+        try:
+            data = yf.download(
+                ["RELIANCE.NS", "TCS.NS", "INFY.NS"],
+                period="6mo",
+                interval="1d",
+                progress=False,
+                threads=False
             )
 
-        else:
-            st.error("Symbol column not found")
-            st.write("Available columns:", df.columns.tolist())
+            if data.empty:
+                st.error("Data not available")
 
-    except Exception as e:
-        st.error(str(e))
+            else:
+                st.success("Data Loaded Successfully")
+
+                st.dataframe(data.tail(5))
+
+        except Exception as e:
+            st.error(str(e))
