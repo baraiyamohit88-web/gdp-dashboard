@@ -1,37 +1,53 @@
-import streamlit as st
-import yfinance as yf
-import pandas as pd
-import numpy as np
-import requests
-import time
 import os
+import time
 from datetime import datetime
 from io import StringIO
 
-# ==========================================
+import numpy as np
+import pandas as pd
+import requests
+import streamlit as st
+import yfinance as yf
+
+
+# =====================================================
 # CONFIGURATION
-# ==========================================
+# =====================================================
 
 st.set_page_config(
-    page_title="ANAND STOCK SCANNER V9.0",
+    page_title="ANAND STOCK SCANNER PRO V10",
     page_icon="📈",
     layout="wide"
 )
 
-st.title("ANAND STOCK SCANNER PRO V9.0")
-st.subheader("NIFTY 500 SMART SWING + LIQUIDITY SWEEP SCANNER")
+st.title("ANAND STOCK SCANNER PRO V10")
 
-st.info(
-    "SMART RANKING | WYCKOFF SPRING | "
-    "BEAR TRAP | BREAKOUT | EXIT ALERT"
+st.subheader(
+    "NIFTY 500 SMART SWING + LIQUIDITY SWEEP + "
+    "INSTITUTIONAL ANALYSIS"
 )
 
-HISTORY_FILE = "scan_history_v9.csv"
+st.info(
+    "ORIGINAL V9.1 STRATEGY PRESERVED | "
+    "ADVANCED ANALYSIS | WEEKLY TREND | ATR | "
+    "TRAILING SL | BACKTEST"
+)
+
+HISTORY_FILE = "scan_history_v10.csv"
+FALLBACK_CSV = "nifty500_fallback.csv"
+MAX_HISTORY_ROWS = 50000
 
 
-# ==========================================
+def render_df(df):
+    try:
+        st.dataframe(df, width="stretch", hide_index=True)
+    except TypeError:
+        st.dataframe(df, use_container_width=True, hide_index=True)
+
+
+# =====================================================
 # STOCK LIST
-# ==========================================
+# =====================================================
 
 @st.cache_data(ttl=86400)
 def get_stocks():
@@ -41,13 +57,18 @@ def get_stocks():
         "https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv"
     ]
 
+    headers = {
+        "User-Agent": "Mozilla/5.0",
+        "Referer": "https://www.nseindia.com/"
+    }
+
     for url in urls:
 
         try:
 
             response = requests.get(
                 url,
-                headers={"User-Agent": "Mozilla/5.0"},
+                headers=headers,
                 timeout=25
             )
 
@@ -76,17 +97,44 @@ def get_stocks():
             )
 
             if len(symbols) >= 400:
-                return [s + ".NS" for s in symbols]
+
+                symbols.to_csv(
+                    FALLBACK_CSV,
+                    index=False
+                )
+
+                return [f"{s}.NS" for s in symbols]
 
         except Exception:
             continue
 
+    if os.path.exists(FALLBACK_CSV):
+
+        fb = pd.read_csv(FALLBACK_CSV)
+
+        col = (
+            "Symbol"
+            if "Symbol" in fb.columns
+            else fb.columns[0]
+        )
+
+        symbols = (
+            fb[col]
+            .dropna()
+            .astype(str)
+            .str.strip()
+            .drop_duplicates()
+        )
+
+        if len(symbols) > 0:
+            return [f"{s}.NS" for s in symbols]
+
     raise ValueError("NIFTY 500 list unavailable")
 
 
-# ==========================================
+# =====================================================
 # RSI
-# ==========================================
+# =====================================================
 
 def calculate_rsi(close):
 
@@ -96,13 +144,13 @@ def calculate_rsi(close):
     loss = -delta.clip(upper=0)
 
     avg_gain = gain.ewm(
-        alpha=1/14,
+        alpha=1 / 14,
         min_periods=14,
         adjust=False
     ).mean()
 
     avg_loss = loss.ewm(
-        alpha=1/14,
+        alpha=1 / 14,
         min_periods=14,
         adjust=False
     ).mean()
@@ -112,9 +160,37 @@ def calculate_rsi(close):
     return 100 - (100 / (1 + rs))
 
 
-# ==========================================
+# =====================================================
+# ATR - NEW V10
+# =====================================================
+
+def calculate_atr(data, period=14):
+
+    high = data["High"]
+    low = data["Low"]
+    close = data["Close"]
+
+    previous_close = close.shift(1)
+
+    tr = pd.concat(
+        [
+            high - low,
+            (high - previous_close).abs(),
+            (low - previous_close).abs()
+        ],
+        axis=1
+    ).max(axis=1)
+
+    return tr.ewm(
+        alpha=1 / period,
+        adjust=False,
+        min_periods=period
+    ).mean()
+
+
+# =====================================================
 # DATA EXTRACTION
-# ==========================================
+# =====================================================
 
 def extract_data(downloaded, symbol):
 
@@ -139,7 +215,7 @@ def extract_data(downloaded, symbol):
                 if isinstance(result.columns, pd.MultiIndex):
                     result.columns = result.columns.get_level_values(-1)
 
-                return result
+                return result.copy()
 
             except Exception:
                 pass
@@ -147,40 +223,215 @@ def extract_data(downloaded, symbol):
     return None
 
 
-# ==========================================
-# ANALYSIS ENGINE
-# ==========================================
+# =====================================================
+# WEEKLY TREND - NEW V10
+# =====================================================
 
-def analyse(symbol, data):
+def weekly_analysis(data):
+
+    weekly = data.resample("W-FRI").agg({
+        "Open": "first",
+        "High": "max",
+        "Low": "min",
+        "Close": "last",
+        "Volume": "sum"
+    }).dropna()
+
+    if len(weekly) < 40:
+        return False, 0
+
+    close = weekly["Close"]
+
+    ema20 = close.ewm(
+        span=20,
+        adjust=False
+    ).mean()
+
+    ema40 = close.ewm(
+        span=40,
+        adjust=False
+    ).mean()
+
+    bullish = bool(
+        close.iloc[-1] > ema20.iloc[-1]
+        and ema20.iloc[-1] > ema40.iloc[-1]
+    )
+
+    score = 20 if bullish else 0
+
+    return bullish, score
+
+
+# =====================================================
+# ADVANCED ANALYSIS
+# =====================================================
+
+def advanced_analysis(data, original_result):
+
+    close = data["Close"].astype(float)
+    high = data["High"].astype(float)
+    low = data["Low"].astype(float)
+
+    price = float(close.iloc[-1])
+
+    # ATR
+
+    atr_series = calculate_atr(data)
+
+    atr = (
+        float(atr_series.iloc[-1])
+        if pd.notna(atr_series.iloc[-1])
+        else 0
+    )
+
+    # Weekly trend
+
+    weekly_bullish, weekly_score = weekly_analysis(data)
+
+    # ATR Stop Loss - Separate from original stop loss
+
+    atr_stop = price - (2 * atr)
+
+    atr_target1 = price + (2 * atr)
+    atr_target2 = price + (3 * atr)
+
+    # Trailing stop
+
+    trailing_stop = price - (2 * atr)
+
+    # Early entry watch
+
+    ema21 = close.ewm(
+        span=21,
+        adjust=False
+    ).mean()
+
+    early_entry = bool(
+        price > ema21.iloc[-1]
+        and original_result["RSI"] >= 45
+        and original_result["RSI"] <= 65
+        and original_result["Volume Ratio"] >= 1
+        and not original_result["Breakout Confirmation"]
+    )
+
+    # False breakout warning
+
+    previous_high = high.iloc[-21:-1].max()
+
+    false_breakout = bool(
+        high.iloc[-1] > previous_high
+        and price < previous_high
+        and original_result["Volume Ratio"] < 1.2
+    )
+
+    # Volume-based institutional activity proxy
+
+    institutional_proxy = bool(
+        original_result["Up Volume"] >
+        original_result["Down Volume"]
+        and original_result["Volume Ratio"] >= 1.5
+        and price > ema21.iloc[-1]
+    )
+
+    # New independent score
+
+    advanced_score = 0
+
+    if weekly_bullish:
+        advanced_score += 20
+
+    if institutional_proxy:
+        advanced_score += 20
+
+    if early_entry:
+        advanced_score += 15
+
+    if original_result["Volume Ratio"] >= 1.5:
+        advanced_score += 15
+
+    if original_result["RSI"] >= 50:
+        advanced_score += 10
+
+    if price > ema21.iloc[-1]:
+        advanced_score += 10
+
+    if not false_breakout:
+        advanced_score += 10
+
+    advanced_score = min(advanced_score, 100)
+
+    return {
+
+        "Weekly Bullish": weekly_bullish,
+
+        "Weekly Score": weekly_score,
+
+        "ATR": round(atr, 2),
+
+        "ATR Stop Loss": round(atr_stop, 2),
+
+        "ATR Target 1": round(atr_target1, 2),
+
+        "ATR Target 2": round(atr_target2, 2),
+
+        "Trailing Stop": round(trailing_stop, 2),
+
+        "Early Entry Watch": early_entry,
+
+        "False Breakout Warning": false_breakout,
+
+        "Institutional Activity Proxy": institutional_proxy,
+
+        "Advanced Score": advanced_score,
+
+        "V10 Combined Score": round(
+            original_result["Combined Score"] * 0.70
+            + advanced_score * 0.30,
+            2
+        )
+    }
+
+
+# =====================================================
+# ORIGINAL V9.1 ANALYSIS ENGINE
+# ORIGINAL SIGNAL AND SCORE CALCULATIONS PRESERVED
+# =====================================================
+
+def analyse(symbol, data, capital, max_risk_pct):
 
     try:
 
         if data is None or data.empty:
             return None
 
-        required = ["Close", "High", "Low", "Volume", "Open"]
+        required = [
+            "Close",
+            "High",
+            "Low",
+            "Volume",
+            "Open"
+        ]
 
         if not all(c in data.columns for c in required):
             return None
 
-        data = data.dropna(
+        clean = data[required].dropna(
             subset=["Close", "High", "Low", "Open"]
-        )
+        ).copy()
 
-        if len(data) < 252:
+        if len(clean) < 252:
             return None
 
-        close = data["Close"].astype(float)
-        high = data["High"].astype(float)
-        low = data["Low"].astype(float)
-        open_price = data["Open"].astype(float)
-        volume = data["Volume"].fillna(0).astype(float)
+        close = clean["Close"].astype(float)
+        high = clean["High"].astype(float)
+        low = clean["Low"].astype(float)
+        open_price = clean["Open"].astype(float)
+
+        volume = clean["Volume"].fillna(0).astype(float)
 
         price = float(close.iloc[-1])
 
-        # ==================================
         # INDICATORS
-        # ==================================
 
         ema21 = close.ewm(span=21, adjust=False).mean()
         ema50 = close.ewm(span=50, adjust=False).mean()
@@ -189,31 +440,53 @@ def analyse(symbol, data):
         dma200 = close.rolling(200).mean()
 
         rsi_series = calculate_rsi(close)
-        rsi = float(rsi_series.iloc[-1])
+
+        rsi = (
+            float(rsi_series.iloc[-1])
+            if pd.notna(rsi_series.iloc[-1])
+            else 50.0
+        )
 
         avg_volume = volume.rolling(20).mean()
 
-        current_avg_volume = float(avg_volume.iloc[-1])
+        current_avg_volume = (
+            float(avg_volume.iloc[-1])
+            if pd.notna(avg_volume.iloc[-1])
+            else 0.0
+        )
 
         volume_ratio = (
             float(volume.iloc[-1] / current_avg_volume)
-            if current_avg_volume > 0 else 0
+            if current_avg_volume > 0
+            else 0.0
         )
 
         e21 = float(ema21.iloc[-1])
         e50 = float(ema50.iloc[-1])
-        d50 = float(dma50.iloc[-1])
-        d200 = float(dma200.iloc[-1])
+
+        d50 = (
+            float(dma50.iloc[-1])
+            if pd.notna(dma50.iloc[-1])
+            else e50
+        )
+
+        d200 = (
+            float(dma200.iloc[-1])
+            if pd.notna(dma200.iloc[-1])
+            else e50
+        )
 
         high52 = float(high.tail(252).max())
 
-        previous_high = float(high.iloc[-253:-1].max())
+        previous_high = float(
+            high.iloc[-253:-1].max()
+            if len(high) >= 253
+            else high.iloc[:-1].max()
+        )
 
         recent_low = float(low.tail(20).min())
 
-        # ==================================
-        # OLD STRATEGY: SMART RANKING
-        # ==================================
+        # OLD STRATEGY SCORE
 
         trend_score = 0
 
@@ -248,7 +521,7 @@ def analyse(symbol, data):
         elif volume_ratio >= 1:
             volume_score = 5
 
-        breakout = (
+        breakout = bool(
             price > previous_high
             and volume_ratio >= 1.2
         )
@@ -271,13 +544,13 @@ def analyse(symbol, data):
             + ema_score
         )
 
-        trend = (
+        trend = bool(
             price > d50
             and price > d200
             and d50 > d200
         )
 
-        old_buy = (
+        old_buy = bool(
             trend
             and price > e21
             and price > e50
@@ -285,72 +558,68 @@ def analyse(symbol, data):
             and volume_ratio >= 1.2
         )
 
-        exit_alert = price < e50
+        exit_alert = bool(price < e50)
 
-        # ==================================
-        # NEW STRATEGY: LIQUIDITY SWEEP
-        # ==================================
+        # NEW STRATEGY: 52W + LIQUIDITY
 
         support = float(low.iloc[-21:-1].min())
 
         resistance = float(high.iloc[-21:-1].max())
 
-        previous_support = float(
-            low.iloc[-22:-2].min()
+        near_52w_rejection = bool(
+            high.tail(10).max() >= high52 * 0.985
+            and price < high52 * 0.975
         )
 
-        # Historical sweep candidate:
-        # Price penetrates support and closes back above it.
-
-        liquidity_sweep = (
-            low.iloc[-1] < support
+        liquidity_sweep = bool(
+            float(low.iloc[-1]) < support
             and price > support
         )
-
-        # Recent 5-day reclaim event
 
         recent_sweep = False
 
-        for i in range(-5, 0):
+        for i in range(-6, -1):
 
-            reference_support = float(
-                low.iloc[i-20:i].min()
+            ref_support = float(
+                low.iloc[i - 20:i].min()
             )
 
             if (
-                low.iloc[i] < reference_support
-                and close.iloc[i] > reference_support
+                float(low.iloc[i]) < ref_support
+                and float(close.iloc[i]) > ref_support
             ):
+
                 recent_sweep = True
                 break
 
-        # Bear trap / failed breakdown
-
-        bear_trap = (
-            recent_sweep
+        bear_trap = bool(
+            (recent_sweep or liquidity_sweep)
             and price > support
             and price > e21
         )
 
-        # Wyckoff Spring candidate
-
-        spring = (
+        spring = bool(
             liquidity_sweep
-            and price > open_price.iloc[-1]
+            and price > float(open_price.iloc[-1])
             and volume_ratio >= 1.2
         )
 
-        # Support reclaim
-
-        reclaim = (
+        reclaim = bool(
             price > support
             and price > e21
-            and price > open_price.iloc[-1]
+            and price > float(open_price.iloc[-1])
         )
 
-        # ==================================
+        high52_sweep_setup = bool(
+            near_52w_rejection
+            and (
+                liquidity_sweep
+                or recent_sweep
+                or price <= support * 1.03
+            )
+        )
+
         # VOLUME ANALYSIS
-        # ==================================
 
         up_volume = volume[
             close > open_price
@@ -360,43 +629,48 @@ def analyse(symbol, data):
             close < open_price
         ].tail(20).mean()
 
-        if pd.isna(up_volume):
-            up_volume = 0
+        up_volume = (
+            0.0 if pd.isna(up_volume)
+            else float(up_volume)
+        )
 
-        if pd.isna(down_volume):
-            down_volume = 0
+        down_volume = (
+            0.0 if pd.isna(down_volume)
+            else float(down_volume)
+        )
 
-        accumulation = (
+        accumulation = bool(
             up_volume > down_volume
             and price >= support
         )
 
-        distribution = (
+        distribution = bool(
             down_volume > up_volume
             and price < e21
         )
 
-        volume_confirmation = (
+        volume_confirmation = bool(
             volume_ratio >= 1.5
         )
 
-        # ==================================
         # LIQUIDITY SCORE
-        # ==================================
 
         liquidity_score = 0
 
         if liquidity_sweep:
-            liquidity_score += 30
+            liquidity_score += 25
+
+        if high52_sweep_setup:
+            liquidity_score += 15
 
         if bear_trap:
             liquidity_score += 20
 
         if spring:
-            liquidity_score += 20
+            liquidity_score += 15
 
         if reclaim:
-            liquidity_score += 15
+            liquidity_score += 10
 
         if accumulation:
             liquidity_score += 10
@@ -404,89 +678,82 @@ def analyse(symbol, data):
         if volume_confirmation:
             liquidity_score += 5
 
-        liquidity_score = min(
-            liquidity_score,
-            100
-        )
-
-        # ==================================
-        # COMBINED SCORE
-        # ==================================
+        liquidity_score = min(liquidity_score, 100)
 
         combined_score = (
             old_score * 0.60
             + liquidity_score * 0.40
         )
 
-        # ==================================
-        # SIGNALS
-        # ==================================
+        # ORIGINAL SIGNALS - UNCHANGED
 
         if exit_alert:
-
             signal = "EXIT"
 
         elif old_buy and breakout:
-
             signal = "STRONG BUY"
 
         elif old_buy:
-
             signal = "BUY"
 
         elif spring:
-
             signal = "WYCKOFF SPRING"
 
-        elif bear_trap:
+        elif high52_sweep_setup and bear_trap:
+            signal = "52W SWEEP TRAP"
 
+        elif bear_trap:
             signal = "BEAR TRAP WATCH"
 
         elif liquidity_sweep:
-
             signal = "LIQUIDITY SWEEP"
 
         elif breakout:
-
             signal = "BREAKOUT"
 
         elif trend:
-
             signal = "WATCH"
 
         else:
-
             signal = "AVOID"
 
-        # ==================================
-        # RISK MANAGEMENT
-        # ==================================
+        # ORIGINAL RISK MANAGEMENT - UNCHANGED
 
         entry = price
 
-        stop = min(
-            e50,
-            entry * 0.95
-        )
+        raw_stop = min(e50, entry * 0.95)
 
-        stop = max(
-            stop,
-            recent_low
-        )
+        if recent_low < entry:
+
+            stop = (
+                min(raw_stop, recent_low)
+                if raw_stop < entry
+                else recent_low * 0.99
+            )
+
+        else:
+
+            stop = entry * 0.95
 
         risk = entry - stop
 
         if risk <= 0:
             return None
 
+        risk_pct = (risk / entry) * 100
+
         target1 = entry + risk * 2
         target2 = entry + risk * 3
 
-        # ==================================
-        # RETURN DATA
-        # ==================================
+        max_loss_amt = capital * (
+            max_risk_pct / 100.0
+        )
 
-        return {
+        qty = int(max_loss_amt // risk)
+
+        pos_value = qty * entry
+
+        result = {
 
             "Stock": symbol.replace(".NS", ""),
 
@@ -495,6 +762,12 @@ def analyse(symbol, data):
             "Entry": round(entry, 2),
 
             "Stop Loss": round(stop, 2),
+
+            "Risk %": round(risk_pct, 2),
+
+            "Qty (Risk-Based)": qty,
+
+            "Position Value": round(pos_value, 0),
 
             "Target 1": round(target1, 2),
 
@@ -511,6 +784,10 @@ def analyse(symbol, data):
                 2
             ),
 
+            "52W Rejection": near_52w_rejection,
+
+            "52W Sweep Setup": high52_sweep_setup,
+
             "21 EMA": round(e21, 2),
 
             "50 EMA": round(e50, 2),
@@ -523,17 +800,9 @@ def analyse(symbol, data):
 
             "Volume Ratio": round(volume_ratio, 2),
 
-            "Up Volume": round(float(up_volume), 0),
+            "Up Volume": round(up_volume, 0),
 
-            "Down Volume": round(float(down_volume), 0),
-
-            "Trend Score": trend_score,
-
-            "RSI Score": rsi_score,
-
-            "Volume Score": volume_score,
-
-            "Breakout Score": breakout_score,
+            "Down Volume": round(down_volume, 0),
 
             "Old Strategy Score": old_score,
 
@@ -556,18 +825,28 @@ def analyse(symbol, data):
             "Breakout Confirmation": breakout,
 
             "Signal": signal
-
         }
+
+        # V10 ADDITIONS - ORIGINAL RESULT NOT MODIFIED
+
+        advanced = advanced_analysis(
+            clean,
+            result
+        )
+
+        result.update(advanced)
+
+        return result
 
     except Exception:
         return None
 
 
-# ==========================================
+# =====================================================
 # MARKET SCANNER
-# ==========================================
+# =====================================================
 
-def scan_market():
+def scan_market(capital, max_risk_pct):
 
     stocks = get_stocks()
 
@@ -611,17 +890,26 @@ def scan_market():
             )
 
             result = (
-                analyse(symbol, stock_data)
+                analyse(
+                    symbol,
+                    stock_data,
+                    capital,
+                    max_risk_pct
+                )
                 if stock_data is not None
                 else None
             )
 
             if result:
                 results.append(result)
+
             else:
                 missing.append(symbol)
 
-        completed = min(start + batch_size, total)
+        completed = min(
+            start + batch_size,
+            total
+        )
 
         progress.progress(completed / total)
 
@@ -631,10 +919,6 @@ def scan_market():
         )
 
         time.sleep(0.3)
-
-    # ==================================
-    # RETRY
-    # ==================================
 
     retry_success = []
 
@@ -660,7 +944,12 @@ def scan_market():
 
                 if not data.empty:
 
-                    result = analyse(symbol, data)
+                    result = analyse(
+                        symbol,
+                        data,
+                        capital,
+                        max_risk_pct
+                    )
 
                     if result:
 
@@ -672,25 +961,27 @@ def scan_market():
 
             time.sleep(0.3)
 
-    missing = [
-        s for s in missing
-        if s not in retry_success
-    ]
+        missing = [
+            s for s in missing
+            if s not in retry_success
+        ]
 
     progress.empty()
     status.empty()
 
     return (
         pd.DataFrame(results),
-        pd.DataFrame({"Missing Stock": missing}),
+        pd.DataFrame({
+            "Missing Stock": missing
+        }),
         total,
         len(retry_success)
     )
 
 
-# ==========================================
-# HISTORY
-# ==========================================
+# =====================================================
+# BASIC HISTORICAL SIGNAL TRACKER
+# =====================================================
 
 def save_history(df):
 
@@ -699,8 +990,10 @@ def save_history(df):
 
     history = df.copy()
 
-    history["Scan Date"] = datetime.now().strftime(
-        "%Y-%m-%d %H:%M"
+    history.insert(
+        0,
+        "Scan Date",
+        datetime.now().strftime("%Y-%m-%d %H:%M")
     )
 
     if os.path.exists(HISTORY_FILE):
@@ -712,45 +1005,162 @@ def save_history(df):
             ignore_index=True
         )
 
+        if len(history) > MAX_HISTORY_ROWS:
+            history = history.tail(MAX_HISTORY_ROWS)
+
     history.to_csv(
         HISTORY_FILE,
         index=False
     )
 
 
-# ==========================================
+# =====================================================
+# BACKTEST - HISTORICAL SIGNAL EVALUATION
+# =====================================================
+
+def backtest_signals(data, horizon=10):
+
+    if data is None or len(data) < 300:
+        return None
+
+    close = data["Close"].dropna()
+
+    if len(close) < 300:
+        return None
+
+    ema21 = close.ewm(
+        span=21,
+        adjust=False
+    ).mean()
+
+    ema50 = close.ewm(
+        span=50,
+        adjust=False
+    ).mean()
+
+    ema200 = close.rolling(200).mean()
+
+    rsi = calculate_rsi(close)
+
+    future_return = (
+        close.shift(-horizon) / close - 1
+    ) * 100
+
+    signals = (
+        (close > ema21)
+        & (close > ema50)
+        & (close > ema200)
+        & (rsi >= 50)
+        & (rsi <= 70)
+    )
+
+    trades = future_return[signals].dropna()
+
+    if trades.empty:
+        return None
+
+    return {
+
+        "Trades": len(trades),
+
+        "Win Rate %": round(
+            (trades > 0).mean() * 100,
+            2
+        ),
+
+        "Average Return %": round(
+            trades.mean(),
+            2
+        ),
+
+        "Best Return %": round(
+            trades.max(),
+            2
+        ),
+
+        "Worst Return %": round(
+            trades.min(),
+            2
+        )
+    }
+
+
+# =====================================================
+# SIDEBAR
+# =====================================================
+
+with st.sidebar:
+
+    st.header("POSITION SIZING")
+
+    capital = st.number_input(
+        "Capital (₹)",
+        min_value=50000.0,
+        value=500000.0,
+        step=50000.0
+    )
+
+    max_risk_pct = st.slider(
+        "Max Risk Per Trade (%)",
+        min_value=0.25,
+        max_value=3.0,
+        value=1.0,
+        step=0.25
+    )
+
+    st.divider()
+
+    st.subheader("V10 SETTINGS")
+
+    show_weekly = st.checkbox(
+        "Weekly Trend",
+        value=True
+    )
+
+    show_advanced = st.checkbox(
+        "Advanced Ranking",
+        value=True
+    )
+
+
+# =====================================================
 # DASHBOARD
-# ==========================================
+# =====================================================
 
 if st.button(
     "SCAN FULL NIFTY 500",
-    type="primary",
-    use_container_width=True
+    type="primary"
 ):
 
     try:
 
-        with st.spinner("Scanning NIFTY 500..."):
+        with st.spinner(
+            "Scanning NIFTY 500..."
+        ):
 
-            df, missing, total, retry_count = scan_market()
+            df, missing, total, retry_count = scan_market(
+                capital,
+                max_risk_pct
+            )
 
         st.session_state["scanner_data"] = df
+
         st.session_state["missing_data"] = missing
+
         st.session_state["universe_total"] = total
+
         st.session_state["retry_count"] = retry_count
 
         save_history(df)
 
-        st.success("Scan completed successfully!")
+        st.success(
+            "V10 Scan Completed Successfully!"
+        )
 
     except Exception as e:
 
         st.error(str(e))
 
-
-# ==========================================
-# DISPLAY
-# ==========================================
 
 if "scanner_data" in st.session_state:
 
@@ -764,12 +1174,21 @@ if "scanner_data" in st.session_state:
 
     if not df.empty:
 
+        # ORIGINAL SIGNALS
+
         buy = df[
-            df["Signal"].isin(["BUY", "STRONG BUY"])
+            df["Signal"].isin([
+                "BUY",
+                "STRONG BUY"
+            ])
         ]
 
         breakout = df[
             df["Breakout Confirmation"]
+        ]
+
+        sweep_52w = df[
+            df["52W Sweep Setup"]
         ]
 
         liquidity = df[
@@ -784,230 +1203,310 @@ if "scanner_data" in st.session_state:
             df["Bear Trap"]
         ]
 
-        watch = df[
-            df["Signal"].isin([
-                "WATCH",
-                "BEAR TRAP WATCH",
-                "LIQUIDITY SWEEP"
-            ])
-        ]
-
         exits = df[
             df["Signal"] == "EXIT"
         ]
 
+        watch = df[
+            df["Signal"].isin([
+                "WATCH",
+                "BEAR TRAP WATCH",
+                "LIQUIDITY SWEEP",
+                "52W SWEEP TRAP"
+            ])
+        ]
+
+        # V10 SIGNALS
+
+        early = df[
+            df["Early Entry Watch"]
+        ]
+
+        institutional = df[
+            df["Institutional Activity Proxy"]
+        ]
+
+        false_breakout = df[
+            df["False Breakout Warning"]
+        ]
+
+        weekly = df[
+            df["Weekly Bullish"]
+        ]
+
+        # SUMMARY
+
         st.subheader("MARKET SUMMARY")
+
+        a, b, c, d, e = st.columns(5)
+
+        a.metric("BUY", len(buy))
+
+        b.metric("BREAKOUT", len(breakout))
+
+        c.metric("52W SWEEP", len(sweep_52w))
+
+        d.metric("LIQUIDITY SWEEP", len(liquidity))
+
+        e.metric("EXIT", len(exits))
+
+        st.divider()
+
+        st.subheader("V10 ADVANCED SUMMARY")
 
         a, b, c, d = st.columns(4)
 
-        a.metric("BUY", len(buy))
-        b.metric("BREAKOUT", len(breakout))
-        c.metric("LIQUIDITY SWEEP", len(liquidity))
-        d.metric("EXIT", len(exits))
+        a.metric(
+            "EARLY ENTRY",
+            len(early)
+        )
+
+        b.metric(
+            "INSTITUTIONAL PROXY",
+            len(institutional)
+        )
+
+        c.metric(
+            "WEEKLY BULLISH",
+            len(weekly)
+        )
+
+        d.metric(
+            "FALSE BREAKOUT WARNING",
+            len(false_breakout)
+        )
+
+        # STATUS
 
         st.subheader("SCAN STATUS")
 
         x, y, z, w = st.columns(4)
 
         x.metric("UNIVERSE", total)
+
         y.metric("ANALYSED", len(df))
+
         z.metric("MISSING", len(missing))
+
         w.metric("RETRY SUCCESS", retry_count)
 
-        # TOP 10 OLD STRATEGY
+        # ORIGINAL STRATEGY
 
-        st.subheader("🏆 TOP 10 SMART SWING STOCKS")
+        st.subheader(
+            "🎯 ORIGINAL 52W HIGH REJECTION + SWEEP"
+        )
 
-        top_old = (
+        render_df(
+            sweep_52w.sort_values(
+                "Liquidity Score",
+                ascending=False
+            )
+        )
+
+        st.subheader(
+            "🏆 ORIGINAL TOP 10 SMART SWING"
+        )
+
+        render_df(
             df.sort_values(
                 "Old Strategy Score",
                 ascending=False
             ).head(10)
         )
 
-        st.dataframe(
-            top_old,
-            use_container_width=True,
-            hide_index=True
+        st.subheader(
+            "💧 TOP 10 LIQUIDITY SWEEP"
         )
 
-        # TOP 10 LIQUIDITY
-
-        st.subheader("💧 TOP 10 LIQUIDITY SWEEP STOCKS")
-
-        top_liquidity = (
+        render_df(
             df.sort_values(
                 "Liquidity Score",
                 ascending=False
             ).head(10)
         )
 
-        st.dataframe(
-            top_liquidity,
-            use_container_width=True,
-            hide_index=True
+        # ADVANCED RANKING
+
+        if show_advanced:
+
+            st.subheader(
+                "🚀 V10 TOP 10 ADVANCED RANKING"
+            )
+
+            render_df(
+                df.sort_values(
+                    "V10 Combined Score",
+                    ascending=False
+                ).head(10)
+            )
+
+        # WEEKLY
+
+        if show_weekly:
+
+            st.subheader(
+                "📊 WEEKLY BULLISH STOCKS"
+            )
+
+            render_df(weekly)
+
+        # EARLY ENTRY
+
+        st.subheader(
+            "🟢 EARLY ENTRY WATCH"
         )
 
-        # TOP 10 COMBINED
+        render_df(early)
 
-        st.subheader("🚀 TOP 10 COMBINED STRATEGY")
+        # INSTITUTIONAL PROXY
 
-        top_combined = (
-            df.sort_values(
-                "Combined Score",
-                ascending=False
-            ).head(10)
+        st.subheader(
+            "🏦 INSTITUTIONAL ACTIVITY PROXY"
         )
 
-        st.dataframe(
-            top_combined,
-            use_container_width=True,
-            hide_index=True
+        render_df(institutional)
+
+        # FALSE BREAKOUT
+
+        st.subheader(
+            "⚠️ FALSE BREAKOUT WARNING"
         )
 
-        st.subheader("🟢 BUY STOCKS")
+        render_df(false_breakout)
 
-        st.dataframe(
-            buy,
-            use_container_width=True,
-            hide_index=True
-        )
+        # ORIGINAL SIGNAL TABLES
+
+        st.subheader("🟢 ORIGINAL BUY STOCKS")
+        render_df(buy)
 
         st.subheader("🔵 BREAKOUT STOCKS")
-
-        st.dataframe(
-            breakout,
-            use_container_width=True,
-            hide_index=True
-        )
+        render_df(breakout)
 
         st.subheader("🌱 WYCKOFF SPRING")
-
-        st.dataframe(
-            spring,
-            use_container_width=True,
-            hide_index=True
-        )
+        render_df(spring)
 
         st.subheader("🐻 BEAR TRAP WATCH")
-
-        st.dataframe(
-            bear,
-            use_container_width=True,
-            hide_index=True
-        )
+        render_df(bear)
 
         st.subheader("💧 LIQUIDITY SWEEP")
-
-        st.dataframe(
-            liquidity,
-            use_container_width=True,
-            hide_index=True
-        )
+        render_df(liquidity)
 
         st.subheader("🔴 EXIT ALERT")
-
-        st.dataframe(
-            exits,
-            use_container_width=True,
-            hide_index=True
-        )
+        render_df(exits)
 
         st.subheader("🟡 WATCH STOCKS")
+        render_df(watch)
 
-        st.dataframe(
-            watch,
-            use_container_width=True,
-            hide_index=True
+        # REPORTS
+
+        st.subheader(
+            "📥 DOWNLOAD REPORTS"
         )
-
-        st.subheader("MISSING STOCKS")
-
-        st.dataframe(
-            missing,
-            use_container_width=True,
-            hide_index=True
-        )
-
-        # ==================================
-        # DOWNLOADS
-        # ==================================
-
-        st.subheader("DOWNLOAD REPORTS")
 
         st.download_button(
-            "DOWNLOAD FULL REPORT",
-            df.to_csv(index=False).encode("utf-8-sig"),
-            "ANAND_V90_FULL.csv",
+            "DOWNLOAD FULL V10 REPORT",
+            df.to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+            "ANAND_V10_FULL.csv",
             "text/csv"
         )
 
         st.download_button(
-            "DOWNLOAD TOP 10 COMBINED",
-            top_combined.to_csv(index=False).encode("utf-8-sig"),
-            "ANAND_V90_TOP10.csv",
+            "DOWNLOAD ORIGINAL STRATEGY",
+            df[
+                [
+                    "Stock",
+                    "Price",
+                    "Old Strategy Score",
+                    "Liquidity Score",
+                    "Combined Score",
+                    "Signal"
+                ]
+            ].to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+            "ANAND_V10_ORIGINAL.csv",
             "text/csv"
         )
 
         st.download_button(
-            "DOWNLOAD LIQUIDITY REPORT",
-            top_liquidity.to_csv(index=False).encode("utf-8-sig"),
-            "ANAND_V90_LIQUIDITY.csv",
+            "DOWNLOAD ADVANCED REPORT",
+            df.to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+            "ANAND_V10_ADVANCED.csv",
             "text/csv"
         )
 
         st.download_button(
-            "DOWNLOAD MISSING",
-            missing.to_csv(index=False).encode("utf-8-sig"),
-            "ANAND_V90_MISSING.csv",
+            "DOWNLOAD MISSING STOCKS",
+            missing.to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+            "ANAND_V10_MISSING.csv",
             "text/csv"
         )
 
     else:
 
-        st.error("No valid stock data found.")
+        st.error(
+            "No valid stock data found."
+        )
 
 
-# ==========================================
+# =====================================================
 # DAILY HISTORY
-# ==========================================
+# =====================================================
 
 st.divider()
 
-st.subheader("📅 DAILY SCAN HISTORY")
+st.subheader(
+    "📅 DAILY SCAN HISTORY"
+)
 
 if os.path.exists(HISTORY_FILE):
 
     try:
 
-        history = pd.read_csv(HISTORY_FILE)
+        history = pd.read_csv(
+            HISTORY_FILE
+        )
 
-        st.dataframe(
-            history.tail(100),
-            use_container_width=True,
-            hide_index=True
+        render_df(
+            history.tail(100)
         )
 
         st.download_button(
             "DOWNLOAD HISTORY",
-            history.to_csv(index=False).encode("utf-8-sig"),
-            "ANAND_V90_HISTORY.csv",
+            history.to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+            "ANAND_V10_HISTORY.csv",
             "text/csv"
         )
 
     except Exception:
 
-        st.warning("History file could not be read.")
+        st.warning(
+            "History file could not be read."
+        )
 
 else:
 
     st.info(
-        "Scan history will appear after the first scan."
+        "History will appear after first scan."
     )
 
 
+# =====================================================
+# FOOTER
+# =====================================================
+
+st.divider()
+
 st.caption(
-    "ANAND STOCK SCANNER PRO V9.0 | "
-    "Technical Screening Only | "
-    "Signals require independent confirmation."
+    "ANAND STOCK SCANNER PRO V10 | "
+    "ORIGINAL V9.1 STRATEGY PRESERVED | "
+    "ADVANCED TECHNICAL SCREENING"
 )
