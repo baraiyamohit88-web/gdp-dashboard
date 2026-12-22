@@ -428,68 +428,138 @@ def analyse(symbol, data):
 
 
 # ==================================
-# NEW TAB LOGIC: LIQUIDITY SWEEP / BEAR TRAP
+# LIQUIDITY SWEEP / BEAR TRAP
 # ==================================
 
-def analyse_liquidity_sweep(symbol, data, lookback_high=20, near_52w_pct=0.05):
+def analyse_liquidity_sweep(
+    symbol,
+    data,
+    lookback_high=20,
+    near_52w_pct=0.05
+):
 
     try:
 
         if data is None or data.empty:
             return None
 
-        required = ["Close", "High", "Low", "Volume"]
+        required = [
+            "Close",
+            "High",
+            "Low",
+            "Volume"
+        ]
+
         if not all(c in data.columns for c in required):
             return None
 
-        data = data.dropna(subset=["Close", "High", "Low"])
+        data = data.dropna(
+            subset=["Close", "High", "Low"]
+        )
+
         if len(data) < 252:
             return None
 
         close = data["Close"].astype(float)
+
         high = data["High"].astype(float)
+
         low = data["Low"].astype(float)
+
         volume = data["Volume"].fillna(0).astype(float)
 
         price = float(close.iloc[-1])
+
         prev_close = float(close.iloc[-2])
-        high_recent = float(high.tail(lookback_high).max())
-        high52 = float(high.tail(252).max())
+
+        high_recent = float(
+            high.tail(lookback_high).max()
+        )
+
+        high52 = float(
+            high.tail(252).max()
+        )
 
         avg_volume = volume.rolling(20).mean().iloc[-1]
-        volume_ratio = float(volume.iloc[-1] / avg_volume) if avg_volume > 0 else 0.0
 
-        # 1. Failed breakout / rejection below recent swing high
-        failed_breakout = (high_recent >= high52 * (1 - near_52w_pct)) and (price < high_recent)
+        volume_ratio = (
+            float(volume.iloc[-1] / avg_volume)
+            if avg_volume > 0 else 0.0
+        )
 
-        # 2. Shakeout / pullback below previous close or 20 EMA
-        ema20 = float(close.ewm(span=20, adjust=False).mean().iloc[-1])
-        shakeout_dip = (price < prev_close) or (price < ema20)
+        failed_breakout = (
+            high_recent >= high52 * (1 - near_52w_pct)
+            and price < high_recent
+        )
 
-        # 3. Lower shadow / wick absorption on last candle
-        candle_range = max(float(high.iloc[-1] - low.iloc[-1]), 1e-9)
-        lower_wick = max(0.0, min(price, prev_close) - float(low.iloc[-1]))
+        ema20 = float(
+            close.ewm(
+                span=20,
+                adjust=False
+            ).mean().iloc[-1]
+        )
+
+        shakeout_dip = (
+            price < prev_close
+        ) or (
+            price < ema20
+        )
+
+        candle_range = max(
+            float(high.iloc[-1] - low.iloc[-1]),
+            1e-9
+        )
+
+        lower_wick = max(
+            0.0,
+            min(price, prev_close) - float(low.iloc[-1])
+        )
+
         wick_ratio = lower_wick / candle_range
 
-        # 4. Proximity to 52W High
-        dist_52w_pct = ((high52 - price) / high52) * 100 if high52 > 0 else 999.0
-        near_52w = dist_52w_pct <= (near_52w_pct * 100)
+        dist_52w_pct = (
+            ((high52 - price) / high52) * 100
+            if high52 > 0 else 999.0
+        )
 
-        # Support & Reclaim levels
-        support_1 = round(float(low.tail(10).min()), 2)
-        support_2 = round(float(low.tail(30).min()), 2)
-        reclaim_level = round(high_recent, 2)
-        projected_target = round(reclaim_level * 1.075, 2)
+        near_52w = (
+            dist_52w_pct <= (near_52w_pct * 100)
+        )
+
+        support_1 = round(
+            float(low.tail(10).min()),
+            2
+        )
+
+        support_2 = round(
+            float(low.tail(30).min()),
+            2
+        )
+
+        reclaim_level = round(
+            high_recent,
+            2
+        )
+
+        projected_target = round(
+            reclaim_level * 1.075,
+            2
+        )
 
         score = 0
+
         if failed_breakout:
             score += 35
+
         if shakeout_dip:
             score += 25
+
         if near_52w:
             score += 20
+
         if volume_ratio >= 1.2:
             score += 10
+
         if wick_ratio >= 0.35:
             score += 10
 
@@ -497,24 +567,41 @@ def analyse_liquidity_sweep(symbol, data, lookback_high=20, near_52w_pct=0.05):
             return None
 
         if price > reclaim_level:
+
             setup_status = "Reclaimed Breakout"
+
         elif failed_breakout and shakeout_dip:
+
             setup_status = "Bear Trap / Sweep"
+
         else:
+
             setup_status = "Watch Shakeout"
 
         return {
+
             "Stock": symbol.replace(".NS", ""),
+
             "Setup": setup_status,
+
             "Price": round(price, 2),
+
             "Support 1": support_1,
+
             "Support 2": support_2,
+
             "Reclaim Level": reclaim_level,
+
             "Target (~7.5%)": projected_target,
+
             "52W High": round(high52, 2),
+
             "Dist 52W %": round(dist_52w_pct, 2),
+
             "Volume Ratio": round(volume_ratio, 2),
+
             "Sweep Score": score
+
         }
 
     except Exception:
@@ -587,6 +674,7 @@ def scan_market():
             if result:
 
                 results.append(result)
+
                 raw_data_map[symbol] = stock_data
 
             else:
@@ -611,7 +699,7 @@ def scan_market():
 
     # =================================
     # RETRY MISSING STOCKS
-    # ==================================
+    # =================================
 
     retry_success = []
 
@@ -645,6 +733,7 @@ def scan_market():
                     if result:
 
                         results.append(result)
+
                         raw_data_map[symbol] = data
 
                         retry_success.append(symbol)
@@ -705,13 +794,14 @@ def save_history(df):
 
 
 # ==================================
-# TABS (ORIGINAL UNCHANGED + NEW TAB)
+# TABS
 # ==================================
 
 tab_original, tab_sweep = st.tabs([
     "📊 Original V8.2 Scanner",
     "🪤 Liquidity Sweep (Top 10)"
 ])
+
 
 with tab_original:
 
@@ -731,7 +821,13 @@ with tab_original:
                 "Scanning NIFTY 500..."
             ):
 
-                df, missing, total, retry_count, raw_data_map = scan_market()
+                (
+                    df,
+                    missing,
+                    total,
+                    retry_count,
+                    raw_data_map
+                ) = scan_market()
 
             st.session_state["scanner_data"] = df
 
@@ -795,18 +891,22 @@ with tab_original:
                 df["Signal"] == "AVOID"
             ]
 
-            candidates = df[
-                df["Signal"].isin([
-                    "BUY",
-                    "BREAKOUT",
-                    "BUY + BREAKOUT"
-                ])
-            ]
+            # ==================================
+            # TOP 10 SMART RANKING - FIXED
+            # ==================================
 
-            top10 = candidates.sort_values(
-                "Smart Score",
-                ascending=False
-            ).head(10)
+            top10 = (
+                df.sort_values(
+                    ["Smart Score", "Volume Ratio"],
+                    ascending=[False, False]
+                )
+                .head(10)
+                .reset_index(drop=True)
+            )
+
+            # ==================================
+            # MARKET SUMMARY
+            # ==================================
 
             st.subheader("MARKET SUMMARY")
 
@@ -820,6 +920,10 @@ with tab_original:
 
             d.metric("EXIT", len(exits))
 
+            # ==================================
+            # SCAN STATUS
+            # ==================================
+
             st.subheader("SCAN STATUS")
 
             x, y, z, w = st.columns(4)
@@ -832,6 +936,10 @@ with tab_original:
 
             w.metric("RETRY SUCCESS", retry_count)
 
+            # ==================================
+            # TOP 10 SMART RANKING
+            # ==================================
+
             st.subheader(
                 "🏆 TOP 10 SMART RANKING"
             )
@@ -842,6 +950,10 @@ with tab_original:
                 hide_index=True
             )
 
+            # ==================================
+            # BUY STOCKS
+            # ==================================
+
             st.subheader("🟢 BUY STOCKS")
 
             st.dataframe(
@@ -849,6 +961,10 @@ with tab_original:
                 use_container_width=True,
                 hide_index=True
             )
+
+            # ==================================
+            # BREAKOUT STOCKS
+            # ==================================
 
             st.subheader("🔵 BREAKOUT STOCKS")
 
@@ -858,6 +974,10 @@ with tab_original:
                 hide_index=True
             )
 
+            # ==================================
+            # EXIT ALERT
+            # ==================================
+
             st.subheader("🔴 50 EMA EXIT ALERT")
 
             st.dataframe(
@@ -865,6 +985,10 @@ with tab_original:
                 use_container_width=True,
                 hide_index=True
             )
+
+            # ==================================
+            # WATCH STOCKS
+            # ==================================
 
             st.subheader("🟡 WATCH STOCKS")
 
@@ -874,6 +998,10 @@ with tab_original:
                 hide_index=True
             )
 
+            # ==================================
+            # AVOID STOCKS
+            # ==================================
+
             st.subheader("⚪ AVOID STOCKS")
 
             st.dataframe(
@@ -882,6 +1010,10 @@ with tab_original:
                 hide_index=True
             )
 
+            # ==================================
+            # MISSING STOCKS
+            # ==================================
+
             st.subheader("MISSING STOCKS")
 
             st.dataframe(
@@ -889,6 +1021,10 @@ with tab_original:
                 use_container_width=True,
                 hide_index=True
             )
+
+            # ==================================
+            # DOWNLOAD REPORTS
+            # ==================================
 
             st.download_button(
                 "DOWNLOAD FULL REPORT",
@@ -952,7 +1088,9 @@ with tab_original:
 
         except Exception:
 
-            st.warning("History file could not be read.")
+            st.warning(
+                "History file could not be read."
+            )
 
     else:
 
@@ -961,39 +1099,77 @@ with tab_original:
         )
 
 
+# ==================================
+# LIQUIDITY SWEEP TAB
+# ==================================
+
 with tab_sweep:
 
-    st.subheader("🪤 LIQUIDITY SWEEP / BEAR TRAP — TOP 10")
+    st.subheader(
+        "🪤 LIQUIDITY SWEEP / BEAR TRAP — TOP 10"
+    )
+
     st.caption(
         "52W High ની નજીક failed breakout / pullback પછી reclaim થતા સ્ટોક્સ (જૂના સ્કેન ડેટા પર આધારિત)."
     )
 
     c1, c2 = st.columns(2)
-    lookback_high = c1.slider("Swing High Lookback (days)", 10, 60, 20, 5)
-    near_52w_pct = c2.slider("52W High Proximity (%)", 1, 20, 5, 1) / 100.0
 
-    raw_map = st.session_state.get("raw_data_map", {})
+    lookback_high = c1.slider(
+        "Swing High Lookback (days)",
+        10,
+        60,
+        20,
+        5
+    )
+
+    near_52w_pct = c2.slider(
+        "52W High Proximity (%)",
+        1,
+        20,
+        5,
+        1
+    ) / 100.0
+
+    raw_map = st.session_state.get(
+        "raw_data_map",
+        {}
+    )
 
     if not raw_map:
+
         st.info(
             "પહેલા 'Original V8.2 Scanner' ટેબમાં SCAN FULL NIFTY 500 ચલાવો; ત્યારબાદ અહીં Top 10 Liquidity Sweep સ્ટોક્સ દેખાશે."
         )
+
     else:
+
         sweep_rows = []
+
         for sym, sym_df in raw_map.items():
+
             row = analyse_liquidity_sweep(
                 sym,
                 sym_df,
                 lookback_high=lookback_high,
                 near_52w_pct=near_52w_pct
             )
+
             if row:
+
                 sweep_rows.append(row)
 
         if sweep_rows:
+
             sweep_df = (
                 pd.DataFrame(sweep_rows)
-                .sort_values(["Sweep Score", "Volume Ratio"], ascending=[False, False])
+                .sort_values(
+                    [
+                        "Sweep Score",
+                        "Volume Ratio"
+                    ],
+                    ascending=[False, False]
+                )
                 .head(10)
                 .reset_index(drop=True)
             )
@@ -1006,13 +1182,23 @@ with tab_sweep:
 
             st.download_button(
                 "DOWNLOAD TOP 10 LIQUIDITY SWEEP",
-                sweep_df.to_csv(index=False).encode("utf-8-sig"),
+                sweep_df.to_csv(
+                    index=False
+                ).encode("utf-8-sig"),
                 "ANAND_V82_LIQUIDITY_SWEEP_TOP10.csv",
                 "text/csv"
             )
-        else:
-            st.warning("હાલના filters મુજબ કોઈ Liquidity Sweep candidate મળ્યો નથી.")
 
+        else:
+
+            st.warning(
+                "હાલના filters મુજબ કોઈ Liquidity Sweep candidate મળ્યો નથી."
+            )
+
+
+# ==================================
+# FOOTER
+# ==================================
 
 st.caption(
     "ANAND STOCK SCANNER PRO V8.2 | "
