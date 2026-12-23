@@ -1,13 +1,13 @@
+import os
+import time
+from datetime import date, datetime
+from io import StringIO
+
+import numpy as np
+import pandas as pd
+import requests
 import streamlit as st
 import yfinance as yf
-import pandas as pd
-import numpy as np
-import requests
-import time
-import os
-
-from datetime import datetime, date
-from io import StringIO
 
 
 # ==========================================
@@ -925,8 +925,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
         if not ticker.endswith(".NS"):
             ticker += ".NS"
 
-        # DAILY DATA
-
         daily = yf.download(
             ticker,
             period="3mo",
@@ -998,10 +996,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
             else None
         )
 
-        # ==================================
-        # INTRADAY DATA
-        # ==================================
-
         intraday = yf.download(
             ticker,
             period="5d",
@@ -1029,10 +1023,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
         if intraday.empty:
             return None
 
-        # ==================================
-        # LATEST DATA STATUS
-        # ==================================
-
         latest_time = pd.Timestamp(
             intraday.index[-1]
         )
@@ -1052,10 +1042,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
         else:
 
             data_status = "INTRADAY DATA"
-
-        # ==================================
-        # LATEST TRADING SESSION
-        # ==================================
 
         latest_session_date = latest_time.date()
 
@@ -1087,17 +1073,9 @@ def analyse_ipo(symbol, issue_price, listing_date):
             session_close.iloc[-1]
         )
 
-        # ==================================
-        # SESSION VWAP
-        # ==================================
-
         vwap = calculate_vwap(
             session_data
         )
-
-        # ==================================
-        # VOLUME ANALYSIS
-        # ==================================
 
         avg_volume = float(
             session_volume.mean()
@@ -1113,10 +1091,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
             else 0
         )
 
-        # ==================================
-        # RSI
-        # ==================================
-
         rsi_series = calculate_rsi(
             intraday_close
         )
@@ -1126,10 +1100,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
             if not pd.isna(rsi_series.iloc[-1])
             else 50
         )
-
-        # ==================================
-        # EMA
-        # ==================================
 
         ema9 = float(
             intraday_close.ewm(
@@ -1145,10 +1115,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
             ).mean().iloc[-1]
         )
 
-        # ==================================
-        # PRICE MOMENTUM
-        # ==================================
-
         momentum = (
             (
                 intraday_close.iloc[-1]
@@ -1157,19 +1123,9 @@ def analyse_ipo(symbol, issue_price, listing_date):
             / intraday_close.iloc[-6]
         ) * 100 if len(intraday_close) >= 6 else 0
 
-        # ==================================
-        # MARKET TREND
-        # ==================================
-
         market_trend = get_market_trend()
 
-        # ==================================
-        # SCORE
-        # ==================================
-
         score = 0
-
-        # VWAP
 
         if vwap is not None:
 
@@ -1179,15 +1135,11 @@ def analyse_ipo(symbol, issue_price, listing_date):
             elif current_price >= vwap * 0.995:
                 score += 10
 
-        # EMA
-
         if current_price > ema9:
             score += 10
 
         if ema9 > ema21:
             score += 10
-
-        # VOLUME
 
         if volume_ratio >= 2:
             score += 15
@@ -1198,8 +1150,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
         elif volume_ratio >= 1.2:
             score += 8
 
-        # RSI
-
         if 55 <= rsi <= 70:
             score += 15
 
@@ -1208,8 +1158,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
         elif 45 <= rsi < 50:
             score += 5
-
-        # MOMENTUM
 
         if momentum >= 2:
             score += 15
@@ -1220,17 +1168,8 @@ def analyse_ipo(symbol, issue_price, listing_date):
         elif momentum > 0:
             score += 5
 
-        # MARKET
-
         if market_trend == "POSITIVE":
             score += 5
-
-        # ==================================
-        # DAY 2 STRENGTH
-        # ==================================
-
-        # Day 1 breakout is NOT mandatory.
-        # Day 2 positive performance gives bonus points only.
 
         if day2_change is not None:
 
@@ -1239,10 +1178,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
             elif day2_change > 0:
                 score += 5
-
-        # ==================================
-        # ENTRY / STOP / TARGET
-        # ==================================
 
         entry = current_price
 
@@ -1269,10 +1204,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
             target2 = np.nan
 
-        # ==================================
-        # SIGNAL
-        # ==================================
-
         if data_status == "DELAYED DATA":
 
             signal = "WAIT - DELAYED DATA"
@@ -1293,10 +1224,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
             signal = "AVOID"
 
-        # ==================================
-        # SHORT TERM
-        # ==================================
-
         if score >= 80 and momentum > 0:
 
             short_term = "STRONG"
@@ -1308,10 +1235,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
         else:
 
             short_term = "WEAK"
-
-        # ==================================
-        # SWING
-        # ==================================
 
         if (
             score >= 80
@@ -1391,7 +1314,7 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
 
 # ==========================================
-# TABS
+# TABS (TAB 1 & TAB 2 UNCHANGED)
 # ==========================================
 
 tab_original, tab_sweep, tab_ipo = st.tabs([
@@ -1402,7 +1325,7 @@ tab_original, tab_sweep, tab_ipo = st.tabs([
 
 
 # ==========================================
-# ORIGINAL SCANNER TAB
+# ORIGINAL SCANNER TAB (UNCHANGED)
 # ==========================================
 
 with tab_original:
@@ -1646,7 +1569,7 @@ with tab_original:
 
 
 # ==========================================
-# LIQUIDITY SWEEP TAB
+# LIQUIDITY SWEEP TAB (UNCHANGED)
 # ==========================================
 
 with tab_sweep:
@@ -1743,7 +1666,7 @@ with tab_sweep:
 
 
 # ==========================================
-# IPO RADAR TAB
+# IPO RADAR TAB (UNCHANGED)
 # ==========================================
 
 with tab_ipo:
@@ -1759,10 +1682,6 @@ with tab_ipo:
         "IPOની વિગતો ઉમેરો અને Listing પછીના "
         "Price Actionનું વિશ્લેષણ કરો."
     )
-
-    # ======================================
-    # ADD IPO
-    # ======================================
 
     st.subheader("➕ ADD NEW LISTED IPO")
 
@@ -1832,10 +1751,6 @@ with tab_ipo:
 
     st.divider()
 
-    # ======================================
-    # WATCHLIST
-    # ======================================
-
     st.subheader("📋 IPO WATCHLIST")
 
     ipo_list = load_ipo_watchlist()
@@ -1873,10 +1788,6 @@ with tab_ipo:
             st.rerun()
 
         st.divider()
-
-        # ==================================
-        # SCAN IPO
-        # ==================================
 
         if st.button(
             "🚀 SCAN ALL IPOs",
@@ -1928,10 +1839,6 @@ with tab_ipo:
                 "IPO Scan Completed!"
             )
 
-        # ==================================
-        # DISPLAY IPO RESULTS
-        # ==================================
-
         if "ipo_results" in st.session_state:
 
             result_df = st.session_state[
@@ -1968,10 +1875,6 @@ with tab_ipo:
                         use_container_width=True,
                         hide_index=True
                     )
-
-                # ==================================
-                # BEST IPO
-                # ==================================
 
                 if "Score" in result_df.columns:
 
@@ -2030,10 +1933,6 @@ with tab_ipo:
                             "હાલમાં કોઈ મજબૂત BUY WATCH ઉમેદવાર મળ્યો નથી."
                         )
 
-                # ==================================
-                # SHORT TERM
-                # ==================================
-
                 st.divider()
 
                 st.subheader(
@@ -2055,10 +1954,6 @@ with tab_ipo:
                         hide_index=True
                     )
 
-                # ==================================
-                # SWING
-                # ==================================
-
                 st.divider()
 
                 st.subheader(
@@ -2079,10 +1974,6 @@ with tab_ipo:
                         use_container_width=True,
                         hide_index=True
                     )
-
-                # ==================================
-                # DOWNLOAD
-                # ==================================
 
                 st.download_button(
                     "DOWNLOAD IPO RADAR REPORT",
