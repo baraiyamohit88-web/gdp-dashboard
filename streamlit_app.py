@@ -1,5 +1,6 @@
 import os
 import time
+import json
 from datetime import date, datetime
 from io import StringIO
 
@@ -15,24 +16,24 @@ import yfinance as yf
 # ==========================================
 
 st.set_page_config(
-    page_title="ANAND STOCK SCANNER V8.3",
+    page_title="ANAND STOCK SCANNER PRO V9.0",
     page_icon="📈",
     layout="wide"
 )
 
-st.title("ANAND STOCK SCANNER PRO V8.3")
+st.title("📈 ANAND STOCK SCANNER PRO V9.0")
 
-st.subheader(
-    "NIFTY 500 SMART SWING SCANNER + IPO RADAR"
-)
+st.subheader("NIFTY 500 SMART SCANNER + IPO RADAR")
 
 st.info(
     "SMART RANKING | TOP 10 | BREAKOUT | "
-    "EXIT ALERT | IPO MOMENTUM RADAR"
+    "STOP LOSS EXIT | IPO MOMENTUM"
 )
 
 HISTORY_FILE = "scan_history.csv"
 IPO_FILE = "ipo_watchlist.csv"
+IPO_HISTORY_FILE = "ipo_history.csv"
+POSITION_FILE = "positions.csv"
 
 
 # ==========================================
@@ -138,6 +139,7 @@ def extract_data(downloaded, symbol):
         downloaded.columns,
         pd.MultiIndex
     ):
+
         return downloaded.copy()
 
     for level in range(
@@ -172,7 +174,8 @@ def extract_data(downloaded, symbol):
 
 
 # ==========================================
-# ANALYSIS
+# ORIGINAL STOCK ANALYSIS
+# STRATEGY UNCHANGED
 # ==========================================
 
 def analyse(symbol, data):
@@ -193,6 +196,7 @@ def analyse(symbol, data):
             c in data.columns
             for c in required
         ):
+
             return None
 
         data = data.dropna(
@@ -427,7 +431,8 @@ def analyse(symbol, data):
 
 
 # ==========================================
-# LIQUIDITY SWEEP / BEAR TRAP
+# LIQUIDITY SWEEP
+# ORIGINAL CONDITIONS
 # ==========================================
 
 def analyse_liquidity_sweep(
@@ -608,7 +613,150 @@ def analyse_liquidity_sweep(
 
 
 # ==========================================
-# SCAN WITH RETRY
+# POSITION TRACKING
+# ==========================================
+
+def load_positions():
+
+    columns = [
+        "Stock",
+        "Entry",
+        "Stop Loss",
+        "Target 1",
+        "Target 2",
+        "Status",
+        "Last Checked"
+    ]
+
+    if os.path.exists(POSITION_FILE):
+
+        try:
+
+            df = pd.read_csv(POSITION_FILE)
+
+            for col in columns:
+
+                if col not in df.columns:
+                    df[col] = None
+
+            return df[columns]
+
+        except Exception:
+            pass
+
+    return pd.DataFrame(columns=columns)
+
+
+def save_positions(df):
+
+    df.to_csv(
+        POSITION_FILE,
+        index=False
+    )
+
+
+def update_positions(scan_df, raw_map):
+
+    positions = load_positions()
+
+    if positions.empty:
+        positions = pd.DataFrame(columns=[
+            "Stock",
+            "Entry",
+            "Stop Loss",
+            "Target 1",
+            "Target 2",
+            "Status",
+            "Last Checked"
+        ])
+
+    for _, row in scan_df.iterrows():
+
+        stock = row["Stock"]
+
+        existing = positions[
+            positions["Stock"] == stock
+        ]
+
+        if existing.empty and row["Signal"] in [
+            "BUY",
+            "BUY + BREAKOUT"
+        ]:
+
+            new_position = pd.DataFrame([{
+
+                "Stock": stock,
+
+                "Entry": row["Entry"],
+
+                "Stop Loss": row["Stop Loss"],
+
+                "Target 1": row["Target 1"],
+
+                "Target 2": row["Target 2"],
+
+                "Status": "ACTIVE",
+
+                "Last Checked": datetime.now().strftime(
+                    "%Y-%m-%d %H:%M"
+                )
+
+            }])
+
+            positions = pd.concat(
+                [positions, new_position],
+                ignore_index=True
+            )
+
+    for index, position in positions.iterrows():
+
+        if position["Status"] != "ACTIVE":
+            continue
+
+        symbol = str(position["Stock"]) + ".NS"
+
+        data = raw_map.get(symbol)
+
+        if data is None or data.empty:
+            continue
+
+        last_low = float(data["Low"].iloc[-1])
+
+        last_high = float(data["High"].iloc[-1])
+
+        stop = float(position["Stop Loss"])
+
+        target1 = float(position["Target 1"])
+
+        target2 = float(position["Target 2"])
+
+        # Conservative handling:
+        # If stop and target both occur in the same daily candle,
+        # stop loss is treated as having occurred first.
+
+        if last_low <= stop:
+
+            positions.at[index, "Status"] = "STOP LOSS EXIT"
+
+        elif last_high >= target2:
+
+            positions.at[index, "Status"] = "TARGET 2 HIT"
+
+        elif last_high >= target1:
+
+            positions.at[index, "Status"] = "TARGET 1 HIT"
+
+        positions.at[index, "Last Checked"] = datetime.now().strftime(
+            "%Y-%m-%d %H:%M"
+        )
+
+    save_positions(positions)
+
+    return positions
+
+
+# ==========================================
+# SCAN MARKET
 # ==========================================
 
 def scan_market():
@@ -629,15 +777,9 @@ def scan_market():
 
     batch_size = 10
 
-    for start in range(
-        0,
-        total,
-        batch_size
-    ):
+    for start in range(0, total, batch_size):
 
-        batch = stocks[
-            start:start + batch_size
-        ]
+        batch = stocks[start:start + batch_size]
 
         downloaded = None
 
@@ -704,7 +846,7 @@ def scan_market():
             f"Retrying {len(missing)} missing stocks..."
         )
 
-        for index, symbol in enumerate(missing):
+        for symbol in missing:
 
             try:
 
@@ -736,7 +878,7 @@ def scan_market():
             except Exception:
                 pass
 
-            time.sleep(0.5)
+            time.sleep(0.3)
 
     missing = [
         s for s in missing
@@ -749,9 +891,7 @@ def scan_market():
 
     return (
         pd.DataFrame(results),
-        pd.DataFrame({
-            "Missing Stock": missing
-        }),
+        pd.DataFrame({"Missing Stock": missing}),
         total,
         len(retry_success),
         raw_data_map
@@ -789,16 +929,20 @@ def save_history(df):
 
 
 # ==========================================
-# IPO RADAR
+# IPO WATCHLIST
 # ==========================================
 
-def load_ipo_watchlist():
+IPO_COLUMNS = [
+    "Symbol",
+    "Issue Price",
+    "Listing Date",
+    "Total Subscription",
+    "QIB Subscription",
+    "NII Subscription"
+]
 
-    columns = [
-        "Symbol",
-        "Issue Price",
-        "Listing Date"
-    ]
+
+def load_ipo_watchlist():
 
     if os.path.exists(IPO_FILE):
 
@@ -806,17 +950,17 @@ def load_ipo_watchlist():
 
             df = pd.read_csv(IPO_FILE)
 
-            for col in columns:
+            for col in IPO_COLUMNS:
 
                 if col not in df.columns:
-                    df[col] = None
+                    df[col] = np.nan
 
-            return df[columns]
+            return df[IPO_COLUMNS]
 
         except Exception:
             pass
 
-    return pd.DataFrame(columns=columns)
+    return pd.DataFrame(columns=IPO_COLUMNS)
 
 
 def save_ipo_watchlist(df):
@@ -828,7 +972,48 @@ def save_ipo_watchlist(df):
 
 
 # ==========================================
-# INTRADAY VWAP
+# IPO RESEARCH DATA
+# ==========================================
+
+IPO_RESEARCH = pd.DataFrame([
+
+    ["Orient Cables", 3.87, 65.4],
+
+    ["A-One Steels", 3.95, 12.3],
+
+    ["Shankesh Jewellers", 2.19, 11.1],
+
+    ["TMC Transformers", 1.85, 9.0],
+
+    ["Sahajanand Medical", 4.29, 7.9],
+
+    ["SFC Environmental", 4.26, 7.6],
+
+    ["Fusion CX", 3.33, 5.5],
+
+    ["Zetwerk", 1.37, 5.5],
+
+    ["Paras Healthcare", 1.92, 3.9],
+
+    ["Oravel Stays (OYO)", 1.23, 3.9],
+
+    ["Sonaselection India", 1.46, 3.3],
+
+    ["Pooja Logistics", 2.96, 2.6],
+
+    ["German Green Steel", 3.01, 2.2],
+
+    ["Milestone Gears", 0.45, 2.2]
+
+], columns=[
+    "IPO",
+    "Subscription",
+    "Listing Gain %"
+])
+
+
+# ==========================================
+# IPO VWAP
 # ==========================================
 
 def calculate_vwap(data):
@@ -838,36 +1023,30 @@ def calculate_vwap(data):
 
     try:
 
-        df = data.copy()
-
-        if "Volume" not in df.columns:
-            return None
-
         typical_price = (
-            df["High"] +
-            df["Low"] +
-            df["Close"]
+            data["High"]
+            + data["Low"]
+            + data["Close"]
         ) / 3
 
-        volume = df["Volume"].fillna(0)
+        volume = data["Volume"].fillna(0)
 
         total_volume = volume.sum()
 
         if total_volume <= 0:
             return None
 
-        vwap = (
-            typical_price * volume
-        ).sum() / total_volume
-
-        return float(vwap)
+        return float(
+            (typical_price * volume).sum()
+            / total_volume
+        )
 
     except Exception:
         return None
 
 
 # ==========================================
-# MARKET TREND
+# IPO MARKET TREND
 # ==========================================
 
 @st.cache_data(ttl=60)
@@ -895,14 +1074,10 @@ def get_market_trend():
         if len(close) < 2:
             return "DATA UNAVAILABLE"
 
-        current = float(close.iloc[-1])
-
-        previous = float(close.iloc[-2])
-
-        if current > previous:
+        if close.iloc[-1] > close.iloc[-2]:
             return "POSITIVE"
 
-        elif current < previous:
+        if close.iloc[-1] < close.iloc[-2]:
             return "NEGATIVE"
 
         return "SIDEWAYS"
@@ -916,7 +1091,14 @@ def get_market_trend():
 # IPO ANALYSIS
 # ==========================================
 
-def analyse_ipo(symbol, issue_price, listing_date):
+def analyse_ipo(
+    symbol,
+    issue_price,
+    listing_date,
+    subscription=0,
+    qib=0,
+    nii=0
+):
 
     try:
 
@@ -927,7 +1109,7 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
         daily = yf.download(
             ticker,
-            period="3mo",
+            period="6mo",
             interval="1d",
             auto_adjust=False,
             progress=False,
@@ -952,8 +1134,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
         if daily.empty:
             return None
 
-        close = daily["Close"].astype(float)
-
         listing_day = pd.to_datetime(
             listing_date
         ).date()
@@ -973,13 +1153,23 @@ def analyse_ipo(symbol, issue_price, listing_date):
                 "Signal": "LISTING DATA WAIT"
             }
 
-        day1_close = float(
-            listing_rows["Close"].iloc[0]
+        day1 = listing_rows.iloc[0]
+
+        day1_close = float(day1["Close"])
+
+        day1_high = float(day1["High"])
+
+        day1_low = float(day1["Low"])
+
+        day2 = (
+            listing_rows.iloc[1]
+            if len(listing_rows) >= 2
+            else None
         )
 
-        day2_close = (
-            float(listing_rows["Close"].iloc[1])
-            if len(listing_rows) >= 2
+        day3 = (
+            listing_rows.iloc[2]
+            if len(listing_rows) >= 3
             else None
         )
 
@@ -990,11 +1180,19 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
         day2_change = (
             (
-                day2_close - day1_close
+                float(day2["Close"]) - day1_close
             ) / day1_close * 100
-            if day2_close is not None
-            else None
+            if day2 is not None
+            else np.nan
         )
+
+        day3_breakout = (
+            float(day3["High"]) > day1_high
+            if day3 is not None
+            else False
+        )
+
+        # Intraday data
 
         intraday = yf.download(
             ticker,
@@ -1027,21 +1225,21 @@ def analyse_ipo(symbol, issue_price, listing_date):
             intraday.index[-1]
         )
 
-        now = pd.Timestamp.now(
-            tz=latest_time.tz
-        ) if latest_time.tz is not None else pd.Timestamp.now()
+        now = (
+            pd.Timestamp.now(tz=latest_time.tz)
+            if latest_time.tz is not None
+            else pd.Timestamp.now()
+        )
 
         age_minutes = (
             now - latest_time
         ).total_seconds() / 60
 
-        if age_minutes > 90:
-
-            data_status = "DELAYED DATA"
-
-        else:
-
-            data_status = "INTRADAY DATA"
+        data_status = (
+            "DELAYED DATA"
+            if age_minutes > 90
+            else "INTRADAY DATA"
+        )
 
         latest_session_date = latest_time.date()
 
@@ -1057,25 +1255,17 @@ def analyse_ipo(symbol, issue_price, listing_date):
         if session_data.empty:
             return None
 
-        intraday_close = (
-            intraday["Close"].astype(float)
-        )
+        intraday_close = intraday["Close"].astype(float)
 
-        session_close = (
-            session_data["Close"].astype(float)
-        )
+        session_close = session_data["Close"].astype(float)
 
-        session_volume = (
-            session_data["Volume"].fillna(0).astype(float)
-        )
+        session_volume = session_data["Volume"].fillna(0).astype(float)
 
         current_price = float(
             session_close.iloc[-1]
         )
 
-        vwap = calculate_vwap(
-            session_data
-        )
+        vwap = calculate_vwap(session_data)
 
         avg_volume = float(
             session_volume.mean()
@@ -1125,6 +1315,8 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
         market_trend = get_market_trend()
 
+        # ORIGINAL IPO SCORE
+
         score = 0
 
         if vwap is not None:
@@ -1171,7 +1363,7 @@ def analyse_ipo(symbol, issue_price, listing_date):
         if market_trend == "POSITIVE":
             score += 5
 
-        if day2_change is not None:
+        if not pd.isna(day2_change):
 
             if day2_change > 2:
                 score += 10
@@ -1238,7 +1430,7 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
         if (
             score >= 80
-            and day2_change is not None
+            and not pd.isna(day2_change)
             and day2_change > 0
         ):
 
@@ -1256,9 +1448,15 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
             "IPO": symbol,
 
-            "Issue Price": round(issue_price, 2),
+            "Issue Price": issue_price,
 
             "Listing Date": str(listing_date),
+
+            "Total Subscription": subscription,
+
+            "QIB Subscription": qib,
+
+            "NII Subscription": nii,
 
             "Current Price": round(current_price, 2),
 
@@ -1266,14 +1464,16 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
             "Day 2 Change %": (
                 round(day2_change, 2)
-                if day2_change is not None
-                else None
+                if not pd.isna(day2_change)
+                else np.nan
             ),
+
+            "Day 3 Breakout": day3_breakout,
 
             "VWAP": (
                 round(vwap, 2)
                 if vwap is not None
-                else None
+                else np.nan
             ),
 
             "Volume Ratio": round(volume_ratio, 2),
@@ -1314,33 +1514,32 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
 
 # ==========================================
-# TABS (TAB 1 & TAB 2 UNCHANGED)
+# TWO MAIN TABS ONLY
 # ==========================================
 
-tab_original, tab_sweep, tab_ipo = st.tabs([
-    "📊 Original V8.2 Scanner",
-    "🪤 Liquidity Sweep (Top 10)",
+tab_stock, tab_ipo = st.tabs([
+    "📊 STOCK SCANNER",
     "🚀 IPO RADAR"
 ])
 
 
 # ==========================================
-# ORIGINAL SCANNER TAB (UNCHANGED)
+# TAB 1 - STOCK SCANNER
 # ==========================================
 
-with tab_original:
+with tab_stock:
+
+    st.header("📊 NIFTY 500 SMART STOCK SCANNER")
 
     if st.button(
-        "SCAN FULL NIFTY 500",
+        "🔍 SCAN FULL NIFTY 500",
         type="primary",
         use_container_width=True
     ):
 
         try:
 
-            with st.spinner(
-                "Scanning NIFTY 500..."
-            ):
+            with st.spinner("Scanning NIFTY 500..."):
 
                 (
                     df,
@@ -1362,9 +1561,14 @@ with tab_original:
 
             save_history(df)
 
-            st.success(
-                "Scan completed successfully!"
+            positions = update_positions(
+                df,
+                raw_data_map
             )
+
+            st.session_state["positions"] = positions
+
+            st.success("Scan Completed!")
 
         except Exception as e:
 
@@ -1375,10 +1579,6 @@ with tab_original:
         df = st.session_state["scanner_data"]
 
         missing = st.session_state["missing_data"]
-
-        total = st.session_state["universe_total"]
-
-        retry_count = st.session_state["retry_count"]
 
         if not df.empty:
 
@@ -1414,7 +1614,6 @@ with tab_original:
                     ascending=[False, False]
                 )
                 .head(10)
-                .reset_index(drop=True)
             )
 
             st.subheader("MARKET SUMMARY")
@@ -1433,22 +1632,35 @@ with tab_original:
 
             x, y, z, w = st.columns(4)
 
-            x.metric("UNIVERSE", total)
+            x.metric(
+                "UNIVERSE",
+                st.session_state["universe_total"]
+            )
 
             y.metric("ANALYSED", len(df))
 
             z.metric("MISSING", len(missing))
 
-            w.metric("RETRY SUCCESS", retry_count)
-
-            st.subheader(
-                "🏆 TOP 10 SMART RANKING"
+            w.metric(
+                "RETRY SUCCESS",
+                st.session_state["retry_count"]
             )
+
+            st.divider()
+
+            st.subheader("🏆 TOP 10 SMART RANKING")
 
             st.dataframe(
                 top10,
                 use_container_width=True,
                 hide_index=True
+            )
+
+            st.download_button(
+                "DOWNLOAD TOP 10",
+                top10.to_csv(index=False).encode("utf-8-sig"),
+                "ANAND_TOP10.csv",
+                "text/csv"
             )
 
             st.subheader("🟢 BUY STOCKS")
@@ -1467,18 +1679,18 @@ with tab_original:
                 hide_index=True
             )
 
-            st.subheader("🔴 50 EMA EXIT ALERT")
-
-            st.dataframe(
-                exits,
-                use_container_width=True,
-                hide_index=True
-            )
-
             st.subheader("🟡 WATCH STOCKS")
 
             st.dataframe(
                 watch,
+                use_container_width=True,
+                hide_index=True
+            )
+
+            st.subheader("🔴 STRATEGY EXIT")
+
+            st.dataframe(
+                exits,
                 use_container_width=True,
                 hide_index=True
             )
@@ -1491,6 +1703,119 @@ with tab_original:
                 hide_index=True
             )
 
+            st.divider()
+
+            st.subheader("🪤 LIQUIDITY SWEEP / BEAR TRAP")
+
+            c1, c2 = st.columns(2)
+
+            lookback = c1.slider(
+                "Swing High Lookback",
+                10,
+                60,
+                20,
+                5
+            )
+
+            proximity = c2.slider(
+                "52W High Proximity (%)",
+                1,
+                20,
+                5
+            ) / 100
+
+            raw_map = st.session_state.get(
+                "raw_data_map",
+                {}
+            )
+
+            sweep_rows = []
+
+            for sym, sym_df in raw_map.items():
+
+                row = analyse_liquidity_sweep(
+                    sym,
+                    sym_df,
+                    lookback,
+                    proximity
+                )
+
+                if row:
+                    sweep_rows.append(row)
+
+            if sweep_rows:
+
+                sweep_df = pd.DataFrame(
+                    sweep_rows
+                ).sort_values(
+                    ["Sweep Score", "Volume Ratio"],
+                    ascending=[False, False]
+                ).head(10)
+
+                st.dataframe(
+                    sweep_df,
+                    use_container_width=True,
+                    hide_index=True
+                )
+
+            else:
+
+                st.info("No Liquidity Sweep Candidates.")
+
+            st.divider()
+
+            st.subheader("🚨 STOP LOSS / TARGET TRACKING")
+
+            positions = load_positions()
+
+            if not positions.empty:
+
+                st.dataframe(
+                    positions,
+                    use_container_width=True,
+                    hide_index=True
+                )
+
+                stop_exits = positions[
+                    positions["Status"] == "STOP LOSS EXIT"
+                ]
+
+                target_hits = positions[
+                    positions["Status"].isin([
+                        "TARGET 1 HIT",
+                        "TARGET 2 HIT"
+                    ])
+                ]
+
+                st.subheader("🔴 STOP LOSS HIT")
+
+                st.dataframe(
+                    stop_exits,
+                    use_container_width=True,
+                    hide_index=True
+                )
+
+                st.subheader("🎯 TARGET HIT")
+
+                st.dataframe(
+                    target_hits,
+                    use_container_width=True,
+                    hide_index=True
+                )
+
+                st.download_button(
+                    "DOWNLOAD POSITION REPORT",
+                    positions.to_csv(index=False).encode("utf-8-sig"),
+                    "ANAND_POSITION_REPORT.csv",
+                    "text/csv"
+                )
+
+            else:
+
+                st.info("No tracked positions.")
+
+            st.divider()
+
             st.subheader("MISSING STOCKS")
 
             st.dataframe(
@@ -1501,28 +1826,15 @@ with tab_original:
 
             st.download_button(
                 "DOWNLOAD FULL REPORT",
-                df.to_csv(
-                    index=False
-                ).encode("utf-8-sig"),
-                "ANAND_V82_FULL.csv",
-                "text/csv"
-            )
-
-            st.download_button(
-                "DOWNLOAD TOP 10",
-                top10.to_csv(
-                    index=False
-                ).encode("utf-8-sig"),
-                "ANAND_V82_TOP10.csv",
+                df.to_csv(index=False).encode("utf-8-sig"),
+                "ANAND_V90_FULL.csv",
                 "text/csv"
             )
 
             st.download_button(
                 "DOWNLOAD MISSING",
-                missing.to_csv(
-                    index=False
-                ).encode("utf-8-sig"),
-                "ANAND_V82_MISSING.csv",
+                missing.to_csv(index=False).encode("utf-8-sig"),
+                "ANAND_V90_MISSING.csv",
                 "text/csv"
             )
 
@@ -1548,172 +1860,124 @@ with tab_original:
 
             st.download_button(
                 "DOWNLOAD HISTORY",
-                history.to_csv(
-                    index=False
-                ).encode("utf-8-sig"),
-                "ANAND_SCAN_HISTORY.csv",
+                history.to_csv(index=False).encode("utf-8-sig"),
+                "ANAND_HISTORY.csv",
                 "text/csv"
             )
 
         except Exception:
 
-            st.warning(
-                "History file could not be read."
-            )
+            st.warning("History file unavailable.")
 
     else:
 
-        st.info(
-            "Scan history will appear after the first scan."
-        )
+        st.info("History will appear after first scan.")
 
 
 # ==========================================
-# LIQUIDITY SWEEP TAB (UNCHANGED)
-# ==========================================
-
-with tab_sweep:
-
-    st.subheader(
-        "🪤 LIQUIDITY SWEEP / BEAR TRAP — TOP 10"
-    )
-
-    st.caption(
-        "52W High ની નજીક failed breakout / pullback પછી reclaim થતા સ્ટોક્સ."
-    )
-
-    c1, c2 = st.columns(2)
-
-    lookback_high = c1.slider(
-        "Swing High Lookback (days)",
-        10,
-        60,
-        20,
-        5
-    )
-
-    near_52w_pct = c2.slider(
-        "52W High Proximity (%)",
-        1,
-        20,
-        5,
-        1
-    ) / 100.0
-
-    raw_map = st.session_state.get(
-        "raw_data_map",
-        {}
-    )
-
-    if not raw_map:
-
-        st.info(
-            "પહેલા Original Scannerમાં Scan ચલાવો."
-        )
-
-    else:
-
-        sweep_rows = []
-
-        for sym, sym_df in raw_map.items():
-
-            row = analyse_liquidity_sweep(
-                sym,
-                sym_df,
-                lookback_high=lookback_high,
-                near_52w_pct=near_52w_pct
-            )
-
-            if row:
-
-                sweep_rows.append(row)
-
-        if sweep_rows:
-
-            sweep_df = (
-                pd.DataFrame(sweep_rows)
-                .sort_values(
-                    [
-                        "Sweep Score",
-                        "Volume Ratio"
-                    ],
-                    ascending=[False, False]
-                )
-                .head(10)
-                .reset_index(drop=True)
-            )
-
-            st.dataframe(
-                sweep_df,
-                use_container_width=True,
-                hide_index=True
-            )
-
-            st.download_button(
-                "DOWNLOAD TOP 10 LIQUIDITY SWEEP",
-                sweep_df.to_csv(
-                    index=False
-                ).encode("utf-8-sig"),
-                "ANAND_V82_LIQUIDITY_SWEEP_TOP10.csv",
-                "text/csv"
-            )
-
-        else:
-
-            st.warning(
-                "હાલના filters મુજબ કોઈ Liquidity Sweep candidate મળ્યો નથી."
-            )
-
-
-# ==========================================
-# IPO RADAR TAB (UNCHANGED)
+# TAB 2 - IPO RADAR
 # ==========================================
 
 with tab_ipo:
 
-    st.title("🚀 IPO RADAR")
+    st.header("🚀 MAINBOARD IPO RADAR")
 
     st.info(
-        "NEW LISTED IPO | LIVE MOMENTUM | "
-        "VWAP | VOLUME | BREAKOUT"
+        "MAINBOARD IPO ONLY | MANUAL ENTRY | "
+        "VWAP | VOLUME | RSI | MOMENTUM"
     )
 
     st.caption(
-        "IPOની વિગતો ઉમેરો અને Listing પછીના "
-        "Price Actionનું વિશ્લેષણ કરો."
+        "SME IPO આ Scanner માં સામેલ કરવામાં આવતા નથી."
     )
 
-    st.subheader("➕ ADD NEW LISTED IPO")
+    # ======================================
+    # IPO RESEARCH
+    # ======================================
+
+    with st.expander(
+        "📚 PROVIDED IPO RESEARCH DATA",
+        expanded=False
+    ):
+
+        st.caption(
+            "આ ટેબલમાં તમારા મોકલેલા Research આંકડા છે. "
+            "આંકડા સ્વતંત્ર રીતે ચકાસેલા નથી."
+        )
+
+        st.dataframe(
+            IPO_RESEARCH,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.download_button(
+            "DOWNLOAD IPO RESEARCH",
+            IPO_RESEARCH.to_csv(index=False).encode("utf-8-sig"),
+            "IPO_RESEARCH.csv",
+            "text/csv"
+        )
+
+    st.divider()
+
+    # ======================================
+    # MANUAL IPO ENTRY
+    # ======================================
+
+    st.subheader("➕ ADD MAINBOARD IPO")
 
     with st.form("add_ipo_form"):
 
         col1, col2, col3 = st.columns(3)
 
-        ipo_symbol = col1.text_input(
+        symbol = col1.text_input(
             "NSE Symbol",
             placeholder="Example: ABC"
         )
 
-        ipo_issue_price = col2.number_input(
+        issue_price = col2.number_input(
             "Issue Price",
             min_value=0.01,
             value=100.0,
             step=1.0
         )
 
-        ipo_listing_date = col3.date_input(
+        listing_date = col3.date_input(
             "Listing Date",
             value=date.today()
         )
 
-        add_ipo = st.form_submit_button(
+        c1, c2, c3 = st.columns(3)
+
+        subscription = c1.number_input(
+            "Total Subscription (x)",
+            min_value=0.0,
+            value=0.0,
+            step=0.1
+        )
+
+        qib = c2.number_input(
+            "QIB Subscription (x)",
+            min_value=0.0,
+            value=0.0,
+            step=0.1
+        )
+
+        nii = c3.number_input(
+            "NII Subscription (x)",
+            min_value=0.0,
+            value=0.0,
+            step=0.1
+        )
+
+        add = st.form_submit_button(
             "ADD IPO",
             use_container_width=True
         )
 
-        if add_ipo:
+        if add:
 
-            if not ipo_symbol.strip():
+            if not symbol.strip():
 
                 st.error("IPO Symbol જરૂરી છે.")
 
@@ -1723,17 +1987,23 @@ with tab_ipo:
 
                 new_row = pd.DataFrame([{
 
-                    "Symbol": ipo_symbol.strip().upper(),
+                    "Symbol": symbol.strip().upper(),
 
-                    "Issue Price": ipo_issue_price,
+                    "Issue Price": issue_price,
 
-                    "Listing Date": str(ipo_listing_date)
+                    "Listing Date": str(listing_date),
+
+                    "Total Subscription": subscription,
+
+                    "QIB Subscription": qib,
+
+                    "NII Subscription": nii
 
                 }])
 
                 watchlist = watchlist[
                     watchlist["Symbol"].astype(str).str.upper()
-                    != ipo_symbol.strip().upper()
+                    != symbol.strip().upper()
                 ]
 
                 watchlist = pd.concat(
@@ -1744,12 +2014,16 @@ with tab_ipo:
                 save_ipo_watchlist(watchlist)
 
                 st.success(
-                    f"{ipo_symbol.upper()} IPO ઉમેરાયો."
+                    f"{symbol.upper()} IPO Added!"
                 )
 
                 st.rerun()
 
     st.divider()
+
+    # ======================================
+    # WATCHLIST
+    # ======================================
 
     st.subheader("📋 IPO WATCHLIST")
 
@@ -1757,10 +2031,7 @@ with tab_ipo:
 
     if ipo_list.empty:
 
-        st.warning(
-            "હજુ કોઈ IPO ઉમેરાયેલો નથી. "
-            "ઉપરના ફોર્મમાં IPOની વિગતો ઉમેરો."
-        )
+        st.warning("હજુ કોઈ IPO ઉમેરાયેલો નથી.")
 
     else:
 
@@ -1771,23 +2042,20 @@ with tab_ipo:
         )
 
         if st.button(
-            "DELETE ALL IPO WATCHLIST",
-            type="secondary"
+            "DELETE ALL IPO WATCHLIST"
         ):
 
             save_ipo_watchlist(
-                pd.DataFrame(
-                    columns=[
-                        "Symbol",
-                        "Issue Price",
-                        "Listing Date"
-                    ]
-                )
+                pd.DataFrame(columns=IPO_COLUMNS)
             )
 
             st.rerun()
 
         st.divider()
+
+        # ==================================
+        # SCAN IPO
+        # ==================================
 
         if st.button(
             "🚀 SCAN ALL IPOs",
@@ -1795,7 +2063,7 @@ with tab_ipo:
             use_container_width=True
         ):
 
-            ipo_results = []
+            results = []
 
             progress = st.progress(0)
 
@@ -1812,12 +2080,17 @@ with tab_ipo:
                 result = analyse_ipo(
                     str(row["Symbol"]),
                     float(row["Issue Price"]),
-                    str(row["Listing Date"])
+                    str(row["Listing Date"]),
+                    float(row["Total Subscription"])
+                    if pd.notna(row["Total Subscription"]) else 0,
+                    float(row["QIB Subscription"])
+                    if pd.notna(row["QIB Subscription"]) else 0,
+                    float(row["NII Subscription"])
+                    if pd.notna(row["NII Subscription"]) else 0
                 )
 
                 if result:
-
-                    ipo_results.append(result)
+                    results.append(result)
 
                 progress.progress(
                     (index + 1) / total_ipo
@@ -1829,169 +2102,129 @@ with tab_ipo:
 
             status.empty()
 
-            result_df = pd.DataFrame(
-                ipo_results
-            )
+            result_df = pd.DataFrame(results)
 
             st.session_state["ipo_results"] = result_df
 
-            st.success(
-                "IPO Scan Completed!"
-            )
+            st.success("IPO Scan Completed!")
 
-        if "ipo_results" in st.session_state:
+    # ======================================
+    # IPO RESULTS
+    # ======================================
 
-            result_df = st.session_state[
-                "ipo_results"
-            ]
+    if "ipo_results" in st.session_state:
 
-            if not result_df.empty:
+        result_df = st.session_state["ipo_results"]
 
-                st.subheader(
-                    "🏆 IPO MOMENTUM RESULTS"
+        if not result_df.empty:
+
+            st.divider()
+
+            st.subheader("🏆 IPO MOMENTUM RANKING")
+
+            if "Score" in result_df.columns:
+
+                valid = result_df[
+                    result_df["Score"].notna()
+                ].copy()
+
+                valid = valid.sort_values(
+                    "Score",
+                    ascending=False
                 )
 
-                if "Score" in result_df.columns:
-
-                    valid_results = result_df[
-                        result_df["Score"].notna()
-                    ].copy()
-
-                    valid_results = valid_results.sort_values(
-                        "Score",
-                        ascending=False
-                    )
-
-                    st.dataframe(
-                        valid_results,
-                        use_container_width=True,
-                        hide_index=True
-                    )
-
-                else:
-
-                    st.dataframe(
-                        result_df,
-                        use_container_width=True,
-                        hide_index=True
-                    )
-
-                if "Score" in result_df.columns:
-
-                    candidates = result_df[
-                        result_df["Score"].notna()
-                        & result_df["Signal"].isin([
-                            "STRONG BUY WATCH",
-                            "BUY WATCH"
-                        ])
-                    ]
-
-                    st.divider()
-
-                    st.subheader(
-                        "⭐ TODAY'S BEST IPO CANDIDATES"
-                    )
-
-                    if not candidates.empty:
-
-                        best = candidates.sort_values(
-                            "Score",
-                            ascending=False
-                        ).iloc[0]
-
-                        st.success(
-                            f"BEST CANDIDATE: "
-                            f"{best['IPO']} | "
-                            f"Score: {best['Score']}/100"
-                        )
-
-                        a, b, c, d = st.columns(4)
-
-                        a.metric(
-                            "Current Price",
-                            best["Current Price"]
-                        )
-
-                        b.metric(
-                            "Entry",
-                            best["Entry"]
-                        )
-
-                        c.metric(
-                            "Stop Loss",
-                            best["Stop Loss"]
-                        )
-
-                        d.metric(
-                            "Target 1",
-                            best["Target 1"]
-                        )
-
-                    else:
-
-                        st.warning(
-                            "હાલમાં કોઈ મજબૂત BUY WATCH ઉમેદવાર મળ્યો નથી."
-                        )
-
-                st.divider()
-
-                st.subheader(
-                    "⚡ SHORT TERM OPPORTUNITY (5–7 DAYS)"
+                st.dataframe(
+                    valid,
+                    use_container_width=True,
+                    hide_index=True
                 )
 
-                if "Short Term" in result_df.columns:
+                st.subheader("⭐ TOP 10 IPO")
 
-                    short_df = result_df[
-                        result_df["Short Term"].isin([
-                            "STRONG",
-                            "MODERATE"
-                        ])
-                    ]
+                top10 = valid.head(10)
 
-                    st.dataframe(
-                        short_df,
-                        use_container_width=True,
-                        hide_index=True
-                    )
-
-                st.divider()
-
-                st.subheader(
-                    "📈 SWING OPPORTUNITY (15–30 DAYS)"
+                st.dataframe(
+                    top10,
+                    use_container_width=True,
+                    hide_index=True
                 )
-
-                if "Swing" in result_df.columns:
-
-                    swing_df = result_df[
-                        result_df["Swing"].isin([
-                            "STRONG",
-                            "WATCH"
-                        ])
-                    ]
-
-                    st.dataframe(
-                        swing_df,
-                        use_container_width=True,
-                        hide_index=True
-                    )
 
                 st.download_button(
-                    "DOWNLOAD IPO RADAR REPORT",
-                    result_df.to_csv(
-                        index=False
-                    ).encode("utf-8-sig"),
+                    "DOWNLOAD TOP 10 IPO",
+                    top10.to_csv(index=False).encode("utf-8-sig"),
+                    "ANAND_IPO_TOP10.csv",
+                    "text/csv"
+                )
+
+                st.divider()
+
+                st.subheader("🟢 STRONG IPO TREND")
+
+                strong = valid[
+                    valid["Signal"].isin([
+                        "STRONG BUY WATCH",
+                        "BUY WATCH"
+                    ])
+                ]
+
+                st.dataframe(
+                    strong,
+                    use_container_width=True,
+                    hide_index=True
+                )
+
+                st.subheader("📈 SHORT TERM IPO")
+
+                short_df = valid[
+                    valid["Short Term"].isin([
+                        "STRONG",
+                        "MODERATE"
+                    ])
+                ]
+
+                st.dataframe(
+                    short_df,
+                    use_container_width=True,
+                    hide_index=True
+                )
+
+                st.subheader("📊 SWING IPO")
+
+                swing_df = valid[
+                    valid["Swing"].isin([
+                        "STRONG",
+                        "WATCH"
+                    ])
+                ]
+
+                st.dataframe(
+                    swing_df,
+                    use_container_width=True,
+                    hide_index=True
+                )
+
+                st.download_button(
+                    "DOWNLOAD FULL IPO REPORT",
+                    result_df.to_csv(index=False).encode("utf-8-sig"),
                     "ANAND_IPO_RADAR.csv",
                     "text/csv"
+                )
+
+            else:
+
+                st.dataframe(
+                    result_df,
+                    use_container_width=True,
+                    hide_index=True
                 )
 
     st.divider()
 
     st.warning(
-        "મહત્વપૂર્ણ: yfinanceનું Intraday Data "
-        "વાસ્તવિક સમયનું હોવાની ખાતરી નથી. "
-        "Data Status તપાસ્યા વગર ટ્રેડિંગ નિર્ણય ન લો. "
-        "Delivery Data અહીં ઉપલબ્ધ ન હોવાથી "
-        "તેનો અંદાજ લગાવવામાં આવતો નથી."
+        "મહત્વપૂર્ણ: yfinance Intraday Data વાસ્તવિક "
+        "સમયનું હોવાની ખાતરી નથી. Delayed Data પર "
+        "ટ્રેડિંગ નિર્ણય ન લો. Delivery Data ઉપલબ્ધ "
+        "ન હોય તો તેનો અંદાજ લગાવવામાં આવતો નથી."
     )
 
 
@@ -2000,7 +2233,7 @@ with tab_ipo:
 # ==========================================
 
 st.caption(
-    "ANAND STOCK SCANNER PRO V8.3 | "
-    "Technical Screening Only | "
-    "IPO RADAR"
+    "ANAND STOCK SCANNER PRO V9.0 | "
+    "Original Strategy Preserved | "
+    "Data Based Analysis"
 )
