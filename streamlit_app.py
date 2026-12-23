@@ -789,7 +789,7 @@ def save_history(df):
 
 
 # ==========================================
-# IPO RADAR - NEW MODULE
+# IPO RADAR
 # ==========================================
 
 def load_ipo_watchlist():
@@ -956,14 +956,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
         close = daily["Close"].astype(float)
 
-        high = daily["High"].astype(float)
-
-        low = daily["Low"].astype(float)
-
-        volume = daily["Volume"].fillna(0).astype(float)
-
-        price = float(close.iloc[-1])
-
         listing_day = pd.to_datetime(
             listing_date
         ).date()
@@ -982,10 +974,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
                 "IPO": symbol,
                 "Signal": "LISTING DATA WAIT"
             }
-
-        listing_close = float(
-            listing_rows["Close"].iloc[0]
-        )
 
         day1_close = float(
             listing_rows["Close"].iloc[0]
@@ -1010,7 +998,9 @@ def analyse_ipo(symbol, issue_price, listing_date):
             else None
         )
 
+        # ==================================
         # INTRADAY DATA
+        # ==================================
 
         intraday = yf.download(
             ticker,
@@ -1039,7 +1029,9 @@ def analyse_ipo(symbol, issue_price, listing_date):
         if intraday.empty:
             return None
 
-        # Latest intraday data age check
+        # ==================================
+        # LATEST DATA STATUS
+        # ==================================
 
         latest_time = pd.Timestamp(
             intraday.index[-1]
@@ -1061,26 +1053,58 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
             data_status = "INTRADAY DATA"
 
-        intraday_close = intraday["Close"].astype(float)
+        # ==================================
+        # LATEST TRADING SESSION
+        # ==================================
 
-        intraday_volume = (
-            intraday["Volume"].fillna(0).astype(float)
+        latest_session_date = latest_time.date()
+
+        session_mask = (
+            pd.to_datetime(intraday.index).date
+            == latest_session_date
+        )
+
+        session_data = intraday.loc[
+            session_mask
+        ].copy()
+
+        if session_data.empty:
+            return None
+
+        intraday_close = (
+            intraday["Close"].astype(float)
+        )
+
+        session_close = (
+            session_data["Close"].astype(float)
+        )
+
+        session_volume = (
+            session_data["Volume"].fillna(0).astype(float)
         )
 
         current_price = float(
-            intraday_close.iloc[-1]
+            session_close.iloc[-1]
         )
 
-        vwap = calculate_vwap(intraday)
+        # ==================================
+        # SESSION VWAP
+        # ==================================
 
+        vwap = calculate_vwap(
+            session_data
+        )
+
+        # ==================================
         # VOLUME ANALYSIS
+        # ==================================
 
-        avg_volume = (
-            intraday_volume.tail(100).mean()
+        avg_volume = float(
+            session_volume.mean()
         )
 
-        recent_volume = (
-            intraday_volume.tail(5).mean()
+        recent_volume = float(
+            session_volume.tail(5).mean()
         )
 
         volume_ratio = (
@@ -1089,7 +1113,9 @@ def analyse_ipo(symbol, issue_price, listing_date):
             else 0
         )
 
+        # ==================================
         # RSI
+        # ==================================
 
         rsi_series = calculate_rsi(
             intraday_close
@@ -1101,7 +1127,9 @@ def analyse_ipo(symbol, issue_price, listing_date):
             else 50
         )
 
+        # ==================================
         # EMA
+        # ==================================
 
         ema9 = float(
             intraday_close.ewm(
@@ -1117,7 +1145,9 @@ def analyse_ipo(symbol, issue_price, listing_date):
             ).mean().iloc[-1]
         )
 
+        # ==================================
         # PRICE MOMENTUM
+        # ==================================
 
         momentum = (
             (
@@ -1127,15 +1157,19 @@ def analyse_ipo(symbol, issue_price, listing_date):
             / intraday_close.iloc[-6]
         ) * 100 if len(intraday_close) >= 6 else 0
 
+        # ==================================
         # MARKET TREND
+        # ==================================
 
         market_trend = get_market_trend()
 
+        # ==================================
         # SCORE
+        # ==================================
 
         score = 0
 
-        # Price above VWAP
+        # VWAP
 
         if vwap is not None:
 
@@ -1153,7 +1187,7 @@ def analyse_ipo(symbol, issue_price, listing_date):
         if ema9 > ema21:
             score += 10
 
-        # Volume
+        # VOLUME
 
         if volume_ratio >= 2:
             score += 15
@@ -1175,7 +1209,7 @@ def analyse_ipo(symbol, issue_price, listing_date):
         elif 45 <= rsi < 50:
             score += 5
 
-        # Momentum
+        # MOMENTUM
 
         if momentum >= 2:
             score += 15
@@ -1186,12 +1220,17 @@ def analyse_ipo(symbol, issue_price, listing_date):
         elif momentum > 0:
             score += 5
 
-        # Market
+        # MARKET
 
         if market_trend == "POSITIVE":
             score += 5
 
-        # Day 2 strength
+        # ==================================
+        # DAY 2 STRENGTH
+        # ==================================
+
+        # Day 1 breakout is NOT mandatory.
+        # Day 2 positive performance gives bonus points only.
 
         if day2_change is not None:
 
@@ -1201,12 +1240,14 @@ def analyse_ipo(symbol, issue_price, listing_date):
             elif day2_change > 0:
                 score += 5
 
-        # PRICE REFERENCES
+        # ==================================
+        # ENTRY / STOP / TARGET
+        # ==================================
 
         entry = current_price
 
         recent_low = float(
-            intraday["Low"].tail(12).min()
+            session_data["Low"].tail(12).min()
         )
 
         stop = min(
@@ -1228,7 +1269,9 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
             target2 = np.nan
 
+        # ==================================
         # SIGNAL
+        # ==================================
 
         if data_status == "DELAYED DATA":
 
@@ -1250,7 +1293,9 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
             signal = "AVOID"
 
+        # ==================================
         # SHORT TERM
+        # ==================================
 
         if score >= 80 and momentum > 0:
 
@@ -1264,7 +1309,9 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
             short_term = "WEAK"
 
+        # ==================================
         # SWING
+        # ==================================
 
         if (
             score >= 80
