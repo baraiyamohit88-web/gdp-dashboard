@@ -33,7 +33,6 @@ st.info(
 
 HISTORY_FILE = "scan_history.csv"
 IPO_FILE = "ipo_watchlist.csv"
-LOW_SUB_IPO_FILE = "low_sub_ipo_tracker.csv"
 
 
 # ==========================================
@@ -829,103 +828,6 @@ def save_ipo_watchlist(df):
 
 
 # ==========================================
-# LOW-SUB IPO SURGE HELPERS (NEW TAB)
-# ==========================================
-
-LOW_SUB_COLUMNS = [
-    "Symbol",
-    "Subscription_x",
-    "Listing_Gain_Pct",
-    "Day7_Gain_Pct",
-    "Day1_High",
-    "Day3_Close",
-    "Max_Drawdown_Pct",
-    "Above_VWAP",
-]
-
-
-def load_low_sub_ipos():
-    if os.path.exists(LOW_SUB_IPO_FILE):
-        try:
-            df = pd.read_csv(LOW_SUB_IPO_FILE)
-            for col in LOW_SUB_COLUMNS:
-                if col not in df.columns:
-                    df[col] = None
-            return df[LOW_SUB_COLUMNS]
-        except Exception:
-            pass
-
-    return pd.DataFrame([
-        {
-            "Symbol": "ORIENTCABLES",
-            "Subscription_x": 3.87,
-            "Listing_Gain_Pct": 65.4,
-            "Day7_Gain_Pct": 74.0,
-            "Day1_High": 165.4,
-            "Day3_Close": 174.0,
-            "Max_Drawdown_Pct": -6.2,
-            "Above_VWAP": True,
-        },
-        {
-            "Symbol": "TMCTRANS",
-            "Subscription_x": 1.85,
-            "Listing_Gain_Pct": 9.0,
-            "Day7_Gain_Pct": 16.5,
-            "Day1_High": 109.0,
-            "Day3_Close": 113.0,
-            "Max_Drawdown_Pct": -4.5,
-            "Above_VWAP": True,
-        },
-        {
-            "Symbol": "ZETWERK",
-            "Subscription_x": 1.37,
-            "Listing_Gain_Pct": 5.5,
-            "Day7_Gain_Pct": 8.2,
-            "Day1_High": 105.5,
-            "Day3_Close": 103.0,
-            "Max_Drawdown_Pct": -16.8,
-            "Above_VWAP": False,
-        },
-    ])
-
-
-def save_low_sub_ipos(df):
-    df.to_csv(LOW_SUB_IPO_FILE, index=False)
-
-
-def evaluate_low_sub_surge(df):
-    work = df.copy()
-    for col in [
-        "Subscription_x",
-        "Listing_Gain_Pct",
-        "Day7_Gain_Pct",
-        "Day1_High",
-        "Day3_Close",
-        "Max_Drawdown_Pct",
-    ]:
-        work[col] = pd.to_numeric(work[col], errors="coerce").fillna(0.0)
-
-    work["Above_VWAP"] = work["Above_VWAP"].astype(bool)
-    work["Broke_Day1_High"] = work["Day3_Close"] > work["Day1_High"]
-
-    def _tag(row):
-        low_sub = 1.0 <= row["Subscription_x"] <= 5.0
-        surge = (row["Listing_Gain_Pct"] >= 25.0) or (row["Day7_Gain_Pct"] >= 35.0)
-        if row["Max_Drawdown_Pct"] <= -15.0:
-            return "HIGH DRAWDOWN RISK"
-        if low_sub and surge and row["Broke_Day1_High"] and row["Above_VWAP"]:
-            return "LOW-SUB SURGE + BREAKOUT"
-        if low_sub and surge:
-            return "LOW-SUB SURGE WATCH"
-        if row["Broke_Day1_High"] and row["Above_VWAP"]:
-            return "DAY 1-3 BREAKOUT"
-        return "NEUTRAL"
-
-    work["Surge Tag"] = work.apply(_tag, axis=1)
-    return work
-
-
-# ==========================================
 # INTRADAY VWAP
 # ==========================================
 
@@ -1410,14 +1312,14 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
 
 # ==========================================
-# TABS (1 EXTRA TAB ADDED)
+# TABS (LOW-SUB REPLACED WITH SCORECARD)
 # ==========================================
 
-tab_original, tab_sweep, tab_ipo, tab_low_sub = st.tabs([
+tab_original, tab_sweep, tab_ipo, tab_scorecard = st.tabs([
     "📊 Original V8.2 Scanner",
     "🪤 Liquidity Sweep (Top 10)",
     "🚀 IPO RADAR",
-    "⚡ Low-Sub IPO Surge"
+    "📋 IPO Scorecard Table"
 ])
 
 
@@ -2093,59 +1995,99 @@ with tab_ipo:
 
 
 # ==========================================
-# NEW TAB: LOW-SUB IPO SURGE
+# IPO SCORECARD TABLE TAB (REPLACES LOW-SUB)
 # ==========================================
 
-with tab_low_sub:
+with tab_scorecard:
 
-    st.subheader("⚡ LOW-SUB IPO SURGE (MAINBOARD)")
+    st.subheader("📋 100-POINT MAINBOARD IPO SCORECARD")
     st.caption(
-        "1x–5x Subscription છતાં Listing/Day-7 Surge અને Day 1–3 Breakout તપાસવા માટે."
+        "સબ્સ્ક્રિપ્શન (1x–5x low-sub check) સહિત તમામ પાસાના સ્કોર ભરો અને છેલ્લે Final Score જુઓ."
     )
 
-    with st.form("add_low_sub_form"):
-        c1, c2, c3, c4 = st.columns(4)
-        ls_sym = c1.text_input("Symbol", placeholder="Example: ORIENTCABLES")
-        ls_sub = c2.number_input("Subscription (x)", min_value=0.0, value=2.5, step=0.1)
-        ls_lg = c3.number_input("Listing Gain %", value=12.0, step=1.0)
-        ls_d7 = c4.number_input("Day 7 Gain %", value=18.0, step=1.0)
+    ipo_label = st.text_input("IPO Name (Mainboard Only)", value="")
+    sub_x = st.number_input("Total Subscription (x)", min_value=0.0, value=0.0, step=0.1)
+    hard_red_flag = st.checkbox("Hard Red Flag (Audit qualification / SEBI-ED / Fraud)")
 
-        c5, c6, c7, c8 = st.columns(4)
-        ls_d1h = c5.number_input("Day 1 High", min_value=0.0, value=112.0, step=1.0)
-        ls_d3c = c6.number_input("Day 3 Close", min_value=0.0, value=116.0, step=1.0)
-        ls_dd = c7.number_input("Max Drawdown %", value=-6.0, step=1.0)
-        ls_vwap = c8.checkbox("Above VWAP", value=True)
+    c1, c2, c3, c4, c5, c6 = st.columns(6)
+    s_fund = c1.number_input("Fundamentals (0-25)", min_value=0, max_value=25, value=0, step=1)
+    s_fresh = c2.number_input("Fresh/OFS (0-15)", min_value=0, max_value=15, value=0, step=1)
+    s_val = c3.number_input("Valuation (0-20)", min_value=0, max_value=20, value=0, step=1)
+    s_sub = c4.number_input("Subscription (0-20)", min_value=0, max_value=20, value=0, step=1)
+    s_rf = c5.number_input("Red Flags (0-10)", min_value=0, max_value=10, value=0, step=1)
+    s_d13 = c6.number_input("Day 1-3 (0-10)", min_value=0, max_value=10, value=0, step=1)
 
-        if st.form_submit_button("SAVE LOW-SUB IPO", use_container_width=True):
-            if not ls_sym.strip():
-                st.error("Symbol જરૂરી છે.")
-            else:
-                cur_df = load_low_sub_ipos()
-                new_rec = pd.DataFrame([{
-                    "Symbol": ls_sym.strip().upper(),
-                    "Subscription_x": ls_sub,
-                    "Listing_Gain_Pct": ls_lg,
-                    "Day7_Gain_Pct": ls_d7,
-                    "Day1_High": ls_d1h,
-                    "Day3_Close": ls_d3c,
-                    "Max_Drawdown_Pct": ls_dd,
-                    "Above_VWAP": ls_vwap,
-                }])
-                cur_df = cur_df[
-                    cur_df["Symbol"].astype(str).str.upper() != ls_sym.strip().upper()
-                ]
-                cur_df = pd.concat([cur_df, new_rec], ignore_index=True)
-                save_low_sub_ipos(cur_df)
-                st.success(f"{ls_sym.upper()} સેવ થયો.")
-                st.rerun()
+    if sub_x < 1.0:
+        sub_status = "< 1x (Under-subscribed)"
+    elif sub_x <= 5.0:
+        sub_status = "1x–5x Low-Sub (Caution)"
+    elif sub_x <= 30.0:
+        sub_status = "5x–30x Balanced"
+    else:
+        sub_status = "30x+ Strong"
 
-    ls_df = evaluate_low_sub_surge(load_low_sub_ipos())
-    st.dataframe(ls_df, use_container_width=True, hide_index=True)
+    final_score = int(s_fund + s_fresh + s_val + s_sub + s_rf + s_d13)
+
+    if hard_red_flag:
+        verdict = "Avoid (Hard Red Flag)"
+    elif final_score >= 75:
+        verdict = "Apply / Watch"
+    elif final_score >= 55:
+        verdict = "Selective"
+    else:
+        verdict = "Avoid"
+
+    scorecard_df = pd.DataFrame([
+        {
+            "પાસું / Criteria": "Fundamentals & Cash Flow",
+            "Max Score": 25,
+            "Rule / Low-Sub (1x–5x) Check": "ROE/ROCE, Debt/Equity, OCF/PAT",
+            "તમારો સ્કોર": f"{s_fund} / 25",
+        },
+        {
+            "પાસું / Criteria": "Issue Structure (Fresh vs OFS)",
+            "Max Score": 15,
+            "Rule / Low-Sub (1x–5x) Check": "Fresh Issue % (Capex/Debt vs OFS)",
+            "તમારો સ્કોર": f"{s_fresh} / 15",
+        },
+        {
+            "પાસું / Criteria": "Valuation (P/E vs Peers)",
+            "Max Score": 20,
+            "Rule / Low-Sub (1x–5x) Check": "Peer median સામે fair કે overpriced",
+            "તમારો સ્કોર": f"{s_val} / 20",
+        },
+        {
+            "પાસું / Criteria": "Subscription & Anchor",
+            "Max Score": 20,
+            "Rule / Low-Sub (1x–5x) Check": f"1x–5x low-sub = caution; 5x–30x = balanced; 30x+ = strong | Current: {sub_status}",
+            "તમારો સ્કોર": f"{s_sub} / 20",
+        },
+        {
+            "પાસું / Criteria": "Red Flags & Governance",
+            "Max Score": 10,
+            "Rule / Low-Sub (1x–5x) Check": "Audit remarks, litigation, SEBI/ED notices",
+            "તમારો સ્કોર": f"{s_rf} / 10",
+        },
+        {
+            "પાસું / Criteria": "Day 1–3 Market Action",
+            "Max Score": 10,
+            "Rule / Low-Sub (1x–5x) Check": "VWAP ઉપર ટકાવ, Day 1 High breakout, Drawdown",
+            "તમારો સ્કોર": f"{s_d13} / 10",
+        },
+        {
+            "પાસું / Criteria": "FINAL IPO SCORE (LAST)",
+            "Max Score": 100,
+            "Rule / Low-Sub (1x–5x) Check": f"75+ Apply/Watch | 55–74 Selective | <55 Avoid | Verdict: {verdict}",
+            "તમારો સ્કોર": f"{final_score} / 100",
+        },
+    ])
+
+    st.dataframe(scorecard_df, use_container_width=True, hide_index=True)
 
     st.download_button(
-        "DOWNLOAD LOW-SUB IPO REPORT",
-        ls_df.to_csv(index=False).encode("utf-8-sig"),
-        "ANAND_LOW_SUB_IPO_SURGE.csv",
+        "DOWNLOAD IPO SCORECARD CSV",
+        scorecard_df.to_csv(index=False).encode("utf-8-sig"),
+        f"{(ipo_label.strip().upper() or 'IPO')}_SCORECARD.csv",
         "text/csv"
     )
 
