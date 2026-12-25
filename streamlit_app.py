@@ -33,6 +33,7 @@ st.info(
 
 HISTORY_FILE = "scan_history.csv"
 IPO_FILE = "ipo_watchlist.csv"
+LOW_SUB_IPO_FILE = "low_sub_ipo_tracker.csv"
 
 
 # ==========================================
@@ -828,6 +829,103 @@ def save_ipo_watchlist(df):
 
 
 # ==========================================
+# LOW-SUB IPO SURGE HELPERS (NEW TAB)
+# ==========================================
+
+LOW_SUB_COLUMNS = [
+    "Symbol",
+    "Subscription_x",
+    "Listing_Gain_Pct",
+    "Day7_Gain_Pct",
+    "Day1_High",
+    "Day3_Close",
+    "Max_Drawdown_Pct",
+    "Above_VWAP",
+]
+
+
+def load_low_sub_ipos():
+    if os.path.exists(LOW_SUB_IPO_FILE):
+        try:
+            df = pd.read_csv(LOW_SUB_IPO_FILE)
+            for col in LOW_SUB_COLUMNS:
+                if col not in df.columns:
+                    df[col] = None
+            return df[LOW_SUB_COLUMNS]
+        except Exception:
+            pass
+
+    return pd.DataFrame([
+        {
+            "Symbol": "ORIENTCABLES",
+            "Subscription_x": 3.87,
+            "Listing_Gain_Pct": 65.4,
+            "Day7_Gain_Pct": 74.0,
+            "Day1_High": 165.4,
+            "Day3_Close": 174.0,
+            "Max_Drawdown_Pct": -6.2,
+            "Above_VWAP": True,
+        },
+        {
+            "Symbol": "TMCTRANS",
+            "Subscription_x": 1.85,
+            "Listing_Gain_Pct": 9.0,
+            "Day7_Gain_Pct": 16.5,
+            "Day1_High": 109.0,
+            "Day3_Close": 113.0,
+            "Max_Drawdown_Pct": -4.5,
+            "Above_VWAP": True,
+        },
+        {
+            "Symbol": "ZETWERK",
+            "Subscription_x": 1.37,
+            "Listing_Gain_Pct": 5.5,
+            "Day7_Gain_Pct": 8.2,
+            "Day1_High": 105.5,
+            "Day3_Close": 103.0,
+            "Max_Drawdown_Pct": -16.8,
+            "Above_VWAP": False,
+        },
+    ])
+
+
+def save_low_sub_ipos(df):
+    df.to_csv(LOW_SUB_IPO_FILE, index=False)
+
+
+def evaluate_low_sub_surge(df):
+    work = df.copy()
+    for col in [
+        "Subscription_x",
+        "Listing_Gain_Pct",
+        "Day7_Gain_Pct",
+        "Day1_High",
+        "Day3_Close",
+        "Max_Drawdown_Pct",
+    ]:
+        work[col] = pd.to_numeric(work[col], errors="coerce").fillna(0.0)
+
+    work["Above_VWAP"] = work["Above_VWAP"].astype(bool)
+    work["Broke_Day1_High"] = work["Day3_Close"] > work["Day1_High"]
+
+    def _tag(row):
+        low_sub = 1.0 <= row["Subscription_x"] <= 5.0
+        surge = (row["Listing_Gain_Pct"] >= 25.0) or (row["Day7_Gain_Pct"] >= 35.0)
+        if row["Max_Drawdown_Pct"] <= -15.0:
+            return "HIGH DRAWDOWN RISK"
+        if low_sub and surge and row["Broke_Day1_High"] and row["Above_VWAP"]:
+            return "LOW-SUB SURGE + BREAKOUT"
+        if low_sub and surge:
+            return "LOW-SUB SURGE WATCH"
+        if row["Broke_Day1_High"] and row["Above_VWAP"]:
+            return "DAY 1-3 BREAKOUT"
+        return "NEUTRAL"
+
+    work["Surge Tag"] = work.apply(_tag, axis=1)
+    return work
+
+
+# ==========================================
 # INTRADAY VWAP
 # ==========================================
 
@@ -925,8 +1023,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
         if not ticker.endswith(".NS"):
             ticker += ".NS"
 
-        # DAILY DATA
-
         daily = yf.download(
             ticker,
             period="3mo",
@@ -953,8 +1049,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
         if daily.empty:
             return None
-
-        close = daily["Close"].astype(float)
 
         listing_day = pd.to_datetime(
             listing_date
@@ -998,10 +1092,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
             else None
         )
 
-        # ==================================
-        # INTRADAY DATA
-        # ==================================
-
         intraday = yf.download(
             ticker,
             period="5d",
@@ -1029,10 +1119,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
         if intraday.empty:
             return None
 
-        # ==================================
-        # LATEST DATA STATUS
-        # ==================================
-
         latest_time = pd.Timestamp(
             intraday.index[-1]
         )
@@ -1052,10 +1138,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
         else:
 
             data_status = "INTRADAY DATA"
-
-        # ==================================
-        # LATEST TRADING SESSION
-        # ==================================
 
         latest_session_date = latest_time.date()
 
@@ -1087,17 +1169,9 @@ def analyse_ipo(symbol, issue_price, listing_date):
             session_close.iloc[-1]
         )
 
-        # ==================================
-        # SESSION VWAP
-        # ==================================
-
         vwap = calculate_vwap(
             session_data
         )
-
-        # ==================================
-        # VOLUME ANALYSIS
-        # ==================================
 
         avg_volume = float(
             session_volume.mean()
@@ -1113,10 +1187,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
             else 0
         )
 
-        # ==================================
-        # RSI
-        # ==================================
-
         rsi_series = calculate_rsi(
             intraday_close
         )
@@ -1126,10 +1196,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
             if not pd.isna(rsi_series.iloc[-1])
             else 50
         )
-
-        # ==================================
-        # EMA
-        # ==================================
 
         ema9 = float(
             intraday_close.ewm(
@@ -1145,10 +1211,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
             ).mean().iloc[-1]
         )
 
-        # ==================================
-        # PRICE MOMENTUM
-        # ==================================
-
         momentum = (
             (
                 intraday_close.iloc[-1]
@@ -1157,19 +1219,9 @@ def analyse_ipo(symbol, issue_price, listing_date):
             / intraday_close.iloc[-6]
         ) * 100 if len(intraday_close) >= 6 else 0
 
-        # ==================================
-        # MARKET TREND
-        # ==================================
-
         market_trend = get_market_trend()
 
-        # ==================================
-        # SCORE
-        # ==================================
-
         score = 0
-
-        # VWAP
 
         if vwap is not None:
 
@@ -1179,15 +1231,11 @@ def analyse_ipo(symbol, issue_price, listing_date):
             elif current_price >= vwap * 0.995:
                 score += 10
 
-        # EMA
-
         if current_price > ema9:
             score += 10
 
         if ema9 > ema21:
             score += 10
-
-        # VOLUME
 
         if volume_ratio >= 2:
             score += 15
@@ -1198,8 +1246,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
         elif volume_ratio >= 1.2:
             score += 8
 
-        # RSI
-
         if 55 <= rsi <= 70:
             score += 15
 
@@ -1208,8 +1254,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
         elif 45 <= rsi < 50:
             score += 5
-
-        # MOMENTUM
 
         if momentum >= 2:
             score += 15
@@ -1220,17 +1264,8 @@ def analyse_ipo(symbol, issue_price, listing_date):
         elif momentum > 0:
             score += 5
 
-        # MARKET
-
         if market_trend == "POSITIVE":
             score += 5
-
-        # ==================================
-        # DAY 2 STRENGTH
-        # ==================================
-
-        # Day 1 breakout is NOT mandatory.
-        # Day 2 positive performance gives bonus points only.
 
         if day2_change is not None:
 
@@ -1239,10 +1274,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
             elif day2_change > 0:
                 score += 5
-
-        # ==================================
-        # ENTRY / STOP / TARGET
-        # ==================================
 
         entry = current_price
 
@@ -1269,10 +1300,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
             target2 = np.nan
 
-        # ==================================
-        # SIGNAL
-        # ==================================
-
         if data_status == "DELAYED DATA":
 
             signal = "WAIT - DELAYED DATA"
@@ -1293,10 +1320,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
             signal = "AVOID"
 
-        # ==================================
-        # SHORT TERM
-        # ==================================
-
         if score >= 80 and momentum > 0:
 
             short_term = "STRONG"
@@ -1308,10 +1331,6 @@ def analyse_ipo(symbol, issue_price, listing_date):
         else:
 
             short_term = "WEAK"
-
-        # ==================================
-        # SWING
-        # ==================================
 
         if (
             score >= 80
@@ -1391,13 +1410,14 @@ def analyse_ipo(symbol, issue_price, listing_date):
 
 
 # ==========================================
-# TABS
+# TABS (1 EXTRA TAB ADDED)
 # ==========================================
 
-tab_original, tab_sweep, tab_ipo = st.tabs([
+tab_original, tab_sweep, tab_ipo, tab_low_sub = st.tabs([
     "📊 Original V8.2 Scanner",
     "🪤 Liquidity Sweep (Top 10)",
-    "🚀 IPO RADAR"
+    "🚀 IPO RADAR",
+    "⚡ Low-Sub IPO Surge"
 ])
 
 
@@ -1760,10 +1780,6 @@ with tab_ipo:
         "Price Actionનું વિશ્લેષણ કરો."
     )
 
-    # ======================================
-    # ADD IPO
-    # ======================================
-
     st.subheader("➕ ADD NEW LISTED IPO")
 
     with st.form("add_ipo_form"):
@@ -1832,10 +1848,6 @@ with tab_ipo:
 
     st.divider()
 
-    # ======================================
-    # WATCHLIST
-    # ======================================
-
     st.subheader("📋 IPO WATCHLIST")
 
     ipo_list = load_ipo_watchlist()
@@ -1873,10 +1885,6 @@ with tab_ipo:
             st.rerun()
 
         st.divider()
-
-        # ==================================
-        # SCAN IPO
-        # ==================================
 
         if st.button(
             "🚀 SCAN ALL IPOs",
@@ -1928,10 +1936,6 @@ with tab_ipo:
                 "IPO Scan Completed!"
             )
 
-        # ==================================
-        # DISPLAY IPO RESULTS
-        # ==================================
-
         if "ipo_results" in st.session_state:
 
             result_df = st.session_state[
@@ -1968,10 +1972,6 @@ with tab_ipo:
                         use_container_width=True,
                         hide_index=True
                     )
-
-                # ==================================
-                # BEST IPO
-                # ==================================
 
                 if "Score" in result_df.columns:
 
@@ -2030,10 +2030,6 @@ with tab_ipo:
                             "હાલમાં કોઈ મજબૂત BUY WATCH ઉમેદવાર મળ્યો નથી."
                         )
 
-                # ==================================
-                # SHORT TERM
-                # ==================================
-
                 st.divider()
 
                 st.subheader(
@@ -2054,10 +2050,6 @@ with tab_ipo:
                         use_container_width=True,
                         hide_index=True
                     )
-
-                # ==================================
-                # SWING
-                # ==================================
 
                 st.divider()
 
@@ -2080,10 +2072,6 @@ with tab_ipo:
                         hide_index=True
                     )
 
-                # ==================================
-                # DOWNLOAD
-                # ==================================
-
                 st.download_button(
                     "DOWNLOAD IPO RADAR REPORT",
                     result_df.to_csv(
@@ -2101,6 +2089,64 @@ with tab_ipo:
         "Data Status તપાસ્યા વગર ટ્રેડિંગ નિર્ણય ન લો. "
         "Delivery Data અહીં ઉપલબ્ધ ન હોવાથી "
         "તેનો અંદાજ લગાવવામાં આવતો નથી."
+    )
+
+
+# ==========================================
+# NEW TAB: LOW-SUB IPO SURGE
+# ==========================================
+
+with tab_low_sub:
+
+    st.subheader("⚡ LOW-SUB IPO SURGE (MAINBOARD)")
+    st.caption(
+        "1x–5x Subscription છતાં Listing/Day-7 Surge અને Day 1–3 Breakout તપાસવા માટે."
+    )
+
+    with st.form("add_low_sub_form"):
+        c1, c2, c3, c4 = st.columns(4)
+        ls_sym = c1.text_input("Symbol", placeholder="Example: ORIENTCABLES")
+        ls_sub = c2.number_input("Subscription (x)", min_value=0.0, value=2.5, step=0.1)
+        ls_lg = c3.number_input("Listing Gain %", value=12.0, step=1.0)
+        ls_d7 = c4.number_input("Day 7 Gain %", value=18.0, step=1.0)
+
+        c5, c6, c7, c8 = st.columns(4)
+        ls_d1h = c5.number_input("Day 1 High", min_value=0.0, value=112.0, step=1.0)
+        ls_d3c = c6.number_input("Day 3 Close", min_value=0.0, value=116.0, step=1.0)
+        ls_dd = c7.number_input("Max Drawdown %", value=-6.0, step=1.0)
+        ls_vwap = c8.checkbox("Above VWAP", value=True)
+
+        if st.form_submit_button("SAVE LOW-SUB IPO", use_container_width=True):
+            if not ls_sym.strip():
+                st.error("Symbol જરૂરી છે.")
+            else:
+                cur_df = load_low_sub_ipos()
+                new_rec = pd.DataFrame([{
+                    "Symbol": ls_sym.strip().upper(),
+                    "Subscription_x": ls_sub,
+                    "Listing_Gain_Pct": ls_lg,
+                    "Day7_Gain_Pct": ls_d7,
+                    "Day1_High": ls_d1h,
+                    "Day3_Close": ls_d3c,
+                    "Max_Drawdown_Pct": ls_dd,
+                    "Above_VWAP": ls_vwap,
+                }])
+                cur_df = cur_df[
+                    cur_df["Symbol"].astype(str).str.upper() != ls_sym.strip().upper()
+                ]
+                cur_df = pd.concat([cur_df, new_rec], ignore_index=True)
+                save_low_sub_ipos(cur_df)
+                st.success(f"{ls_sym.upper()} સેવ થયો.")
+                st.rerun()
+
+    ls_df = evaluate_low_sub_surge(load_low_sub_ipos())
+    st.dataframe(ls_df, use_container_width=True, hide_index=True)
+
+    st.download_button(
+        "DOWNLOAD LOW-SUB IPO REPORT",
+        ls_df.to_csv(index=False).encode("utf-8-sig"),
+        "ANAND_LOW_SUB_IPO_SURGE.csv",
+        "text/csv"
     )
 
 
