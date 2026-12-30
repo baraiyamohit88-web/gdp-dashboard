@@ -1404,10 +1404,10 @@ tab_original, tab_sweep, tab_ipo = st.tabs([
 # ==========================================
 # ORIGINAL SCANNER TAB
 # ==========================================
-#
-==========================================
-ORIGINAL SCANNER TAB - SIMPLE DASHBOARD
-==========================================
+
+#==========================================
+#ORIGINAL SCANNER TAB - SIMPLE DASHBOARD
+#==========================================
 with tab_original:
 st.subheader("📊 SIMPLE MARKET DASHBOARD")
 
