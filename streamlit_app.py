@@ -1408,8 +1408,9 @@ tab_original, tab_sweep, tab_ipo = st.tabs([
 #==========================================
 #ORIGINAL SCANNER TAB - SIMPLE DASHBOARD
 #==========================================
-with tab_original:
-st.subheader("📊 SIMPLE MARKET DASHBOARD")
+with tab_dashboard:
+
+    st.subheader("📊 SIMPLE MARKET DASHBOARD")
 
 # SCAN BUTTON
 
