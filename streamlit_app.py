@@ -1,3 +1,9 @@
+# ============================================================
+# ANAND STOCK SCANNER PRO V8.3
+# MASTER PROTECTED PROFESSIONAL EDITION
+# PART 1 - FOUNDATION & ORIGINAL MASTER STRATEGY
+# ============================================================
+
 import streamlit as st
 import yfinance as yf
 import pandas as pd
@@ -5,46 +11,136 @@ import numpy as np
 import requests
 import time
 import os
+import json
+import uuid
 
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from io import StringIO
 
 
-# ==========================================
+# ============================================================
 # PAGE CONFIG
-# ==========================================
+# ============================================================
 
 st.set_page_config(
-    page_title="ANAND STOCK SCANNER V8.3",
+    page_title="ANAND STOCK SCANNER PRO V8.3",
     page_icon="📈",
     layout="wide"
 )
 
-st.title("ANAND STOCK SCANNER PRO V8.3")
+st.title("📈 ANAND STOCK SCANNER PRO V8.3")
 
 st.subheader(
-    "NIFTY 500 SMART SWING SCANNER + IPO RADAR"
+    "MASTER PROTECTED SWING TRADING SYSTEM"
 )
 
 st.info(
-    "SMART RANKING | TOP 10 | BREAKOUT | "
-    "EXIT ALERT | IPO MOMENTUM RADAR"
+    "ORIGINAL BUY STRATEGY | "
+    "SMART RANKING | "
+    "TRADE TRACKING | "
+    "STRATEGY PERFORMANCE"
 )
+
+
+# ============================================================
+# FILE MANAGEMENT
+# ============================================================
 
 HISTORY_FILE = "scan_history.csv"
 IPO_FILE = "ipo_watchlist.csv"
+TRADE_FILE = "trade_history.csv"
+TOP10_FILE = "top10_history.csv"
+DISCOVERY_FILE = "swing_discovery_history.csv"
 
 
-# ==========================================
-# STOCK LIST
-# ==========================================
+# ============================================================
+# CSV DATABASE INITIALIZATION
+# ============================================================
+
+def initialize_database():
+
+    files = {
+
+        HISTORY_FILE: [],
+
+        TRADE_FILE: [
+            "Trade ID",
+            "Scan Date",
+            "Stock",
+            "Entry Price",
+            "Stop Loss",
+            "Target 1",
+            "Target 2",
+            "Smart Score",
+            "Signal",
+            "Highest Price",
+            "Lowest Price",
+            "Trade Status",
+            "Exit Price",
+            "Actual Return %",
+            "Exit Date"
+        ],
+
+        TOP10_FILE: [],
+
+        DISCOVERY_FILE: [],
+
+        IPO_FILE: [
+            "Symbol",
+            "Issue Price",
+            "Listing Date"
+        ]
+    }
+
+    for filename, columns in files.items():
+
+        if not os.path.exists(filename):
+
+            pd.DataFrame(
+                columns=columns
+            ).to_csv(
+                filename,
+                index=False
+            )
+
+
+initialize_database()
+
+
+# ============================================================
+# SAFE CSV LOADER
+# ============================================================
+
+def load_csv_safe(filename):
+
+    try:
+
+        if os.path.exists(filename):
+
+            return pd.read_csv(filename)
+
+    except Exception as e:
+
+        st.warning(
+            f"Database read warning: {filename}: {e}"
+        )
+
+    return pd.DataFrame()
+
+
+# ============================================================
+# NIFTY 500 STOCK LIST
+# ============================================================
 
 @st.cache_data(ttl=86400)
 def get_stocks():
 
     urls = [
+
         "https://archives.nseindia.com/content/indices/ind_nifty500list.csv",
+
         "https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv"
+
     ]
 
     for url in urls:
@@ -53,7 +149,9 @@ def get_stocks():
 
             response = requests.get(
                 url,
-                headers={"User-Agent": "Mozilla/5.0"},
+                headers={
+                    "User-Agent": "Mozilla/5.0"
+                },
                 timeout=25
             )
 
@@ -86,19 +184,22 @@ def get_stocks():
             if len(symbols) >= 400:
 
                 return [
-                    s + ".NS"
-                    for s in symbols
+                    symbol + ".NS"
+                    for symbol in symbols
                 ]
 
         except Exception:
+
             continue
 
-    raise ValueError("NIFTY 500 list unavailable")
+    raise ValueError(
+        "NIFTY 500 list unavailable"
+    )
 
 
-# ==========================================
-# RSI
-# ==========================================
+# ============================================================
+# ORIGINAL RSI CALCULATION - PROTECTED
+# ============================================================
 
 def calculate_rsi(close):
 
@@ -120,24 +221,31 @@ def calculate_rsi(close):
         adjust=False
     ).mean()
 
-    rs = avg_gain / avg_loss.replace(0, np.nan)
+    rs = avg_gain / avg_loss.replace(
+        0,
+        np.nan
+    )
 
-    return 100 - (100 / (1 + rs))
+    return 100 - (
+        100 / (1 + rs)
+    )
 
 
-# ==========================================
-# DATA EXTRACTION
-# ==========================================
+# ============================================================
+# YFINANCE DATA EXTRACTION
+# ============================================================
 
 def extract_data(downloaded, symbol):
 
     if downloaded is None or downloaded.empty:
+
         return None
 
     if not isinstance(
         downloaded.columns,
         pd.MultiIndex
     ):
+
         return downloaded.copy()
 
     for level in range(
@@ -166,20 +274,23 @@ def extract_data(downloaded, symbol):
                 return result
 
             except Exception:
+
                 pass
 
     return None
 
 
-# ==========================================
-# ANALYSIS
-# ==========================================
+# ============================================================
+# ORIGINAL MASTER ANALYSIS
+# BUY STRATEGY - PROTECTED
+# ============================================================
 
 def analyse(symbol, data):
 
     try:
 
         if data is None or data.empty:
+
             return None
 
         required = [
@@ -193,13 +304,19 @@ def analyse(symbol, data):
             c in data.columns
             for c in required
         ):
+
             return None
 
         data = data.dropna(
-            subset=["Close", "High", "Low"]
+            subset=[
+                "Close",
+                "High",
+                "Low"
+            ]
         )
 
         if len(data) < 252:
+
             return None
 
         close = data["Close"].astype(float)
@@ -214,7 +331,9 @@ def analyse(symbol, data):
             .astype(float)
         )
 
-        price = float(close.iloc[-1])
+        price = float(
+            close.iloc[-1]
+        )
 
         ema21 = close.ewm(
             span=21,
@@ -234,10 +353,14 @@ def analyse(symbol, data):
             calculate_rsi(close).iloc[-1]
         )
 
-        avg_volume = volume.rolling(20).mean().iloc[-1]
+        avg_volume = (
+            volume.rolling(20).mean().iloc[-1]
+        )
 
         volume_ratio = (
-            float(volume.iloc[-1] / avg_volume)
+            float(
+                volume.iloc[-1] / avg_volume
+            )
             if avg_volume > 0 else 0
         )
 
@@ -249,45 +372,62 @@ def analyse(symbol, data):
             high.tail(252).max()
         )
 
-        e21 = float(ema21.iloc[-1])
+        e21 = float(
+            ema21.iloc[-1]
+        )
 
-        e50 = float(ema50.iloc[-1])
+        e50 = float(
+            ema50.iloc[-1]
+        )
 
-        d50 = float(dma50.iloc[-1])
+        d50 = float(
+            dma50.iloc[-1]
+        )
 
-        d200 = float(dma200.iloc[-1])
+        d200 = float(
+            dma200.iloc[-1]
+        )
 
         trend_score = 0
 
         if price > d200:
+
             trend_score += 15
 
         if d50 > d200:
+
             trend_score += 15
 
         rsi_score = 0
 
         if 50 <= rsi <= 65:
+
             rsi_score = 20
 
         elif 45 <= rsi < 50 or 65 < rsi <= 70:
+
             rsi_score = 12
 
         elif 40 <= rsi < 45:
+
             rsi_score = 5
 
         volume_score = 0
 
         if volume_ratio >= 2:
+
             volume_score = 20
 
         elif volume_ratio >= 1.5:
+
             volume_score = 15
 
         elif volume_ratio >= 1.2:
+
             volume_score = 10
 
         elif volume_ratio >= 1:
+
             volume_score = 5
 
         breakout = (
@@ -295,14 +435,18 @@ def analyse(symbol, data):
             and volume_ratio >= 1.2
         )
 
-        breakout_score = 20 if breakout else 0
+        breakout_score = (
+            20 if breakout else 0
+        )
 
         ema_score = 0
 
         if price > e21:
+
             ema_score += 5
 
         if price > e50:
+
             ema_score += 5
 
         total_score = (
@@ -372,6 +516,7 @@ def analyse(symbol, data):
         risk = entry - stop
 
         if risk <= 0:
+
             return None
 
         target1 = entry + risk * 2
@@ -380,7 +525,10 @@ def analyse(symbol, data):
 
         return {
 
-            "Stock": symbol.replace(".NS", ""),
+            "Stock": symbol.replace(
+                ".NS",
+                ""
+            ),
 
             "Price": round(price, 2),
 
@@ -402,9 +550,15 @@ def analyse(symbol, data):
 
             "RSI": round(rsi, 2),
 
-            "Volume Ratio": round(volume_ratio, 2),
+            "Volume Ratio": round(
+                volume_ratio,
+                2
+            ),
 
-            "52W High": round(high52, 2),
+            "52W High": round(
+                high52,
+                2
+            ),
 
             "Trend Score": trend_score,
 
@@ -423,1693 +577,3888 @@ def analyse(symbol, data):
         }
 
     except Exception:
+
         return None
 
 
-# ==========================================
-# LIQUIDITY SWEEP / BEAR TRAP
-# ==========================================
+# ============================================================
+# PART 1 COMPLETED
+# ============================================================
+# ============================================================
+# PART 2 - AUTOMATIC TRADE TRACKING ENGINE
+# ============================================================
 
-def analyse_liquidity_sweep(
-    symbol,
-    data,
-    lookback_high=20,
-    near_52w_pct=0.05
-):
 
-    try:
+# ============================================================
+# TRADE DATABASE
+# ============================================================
 
-        if data is None or data.empty:
-            return None
+TRADE_COLUMNS = [
+    "Trade ID",
+    "Scan Date",
+    "Stock",
+    "Entry Price",
+    "Stop Loss",
+    "Target 1",
+    "Target 2",
+    "Smart Score",
+    "Signal",
+    "Highest Price",
+    "Lowest Price",
+    "Trade Status",
+    "Exit Price",
+    "Actual Return %",
+    "Exit Date"
+]
 
-        required = [
-            "Close",
-            "High",
-            "Low",
-            "Volume"
-        ]
 
-        if not all(c in data.columns for c in required):
-            return None
+# ============================================================
+# LOAD TRADE HISTORY
+# ============================================================
 
-        data = data.dropna(
-            subset=["Close", "High", "Low"]
-        )
+def load_trade_history():
 
-        if len(data) < 252:
-            return None
+    df = load_csv_safe(TRADE_FILE)
 
-        close = data["Close"].astype(float)
+    for col in TRADE_COLUMNS:
 
-        high = data["High"].astype(float)
+        if col not in df.columns:
 
-        low = data["Low"].astype(float)
+            df[col] = np.nan
 
-        volume = data["Volume"].fillna(0).astype(float)
+    return df[TRADE_COLUMNS]
 
-        price = float(close.iloc[-1])
 
-        prev_close = float(close.iloc[-2])
+# ============================================================
+# SAVE TRADE HISTORY
+# ============================================================
 
-        high_recent = float(
-            high.tail(lookback_high).max()
-        )
+def save_trade_history(df):
 
-        high52 = float(
-            high.tail(252).max()
-        )
+    backup_file = TRADE_FILE + ".bak"
 
-        avg_volume = volume.rolling(20).mean().iloc[-1]
-
-        volume_ratio = (
-            float(volume.iloc[-1] / avg_volume)
-            if avg_volume > 0 else 0.0
-        )
-
-        failed_breakout = (
-            high_recent >= high52 * (1 - near_52w_pct)
-            and price < high_recent
-        )
-
-        ema20 = float(
-            close.ewm(
-                span=20,
-                adjust=False
-            ).mean().iloc[-1]
-        )
-
-        shakeout_dip = (
-            price < prev_close
-        ) or (
-            price < ema20
-        )
-
-        candle_range = max(
-            float(high.iloc[-1] - low.iloc[-1]),
-            1e-9
-        )
-
-        lower_wick = max(
-            0.0,
-            min(price, prev_close) - float(low.iloc[-1])
-        )
-
-        wick_ratio = lower_wick / candle_range
-
-        dist_52w_pct = (
-            ((high52 - price) / high52) * 100
-            if high52 > 0 else 999.0
-        )
-
-        near_52w = (
-            dist_52w_pct <= (near_52w_pct * 100)
-        )
-
-        support_1 = round(
-            float(low.tail(10).min()),
-            2
-        )
-
-        support_2 = round(
-            float(low.tail(30).min()),
-            2
-        )
-
-        reclaim_level = round(
-            high_recent,
-            2
-        )
-
-        projected_target = round(
-            reclaim_level * 1.075,
-            2
-        )
-
-        score = 0
-
-        if failed_breakout:
-            score += 35
-
-        if shakeout_dip:
-            score += 25
-
-        if near_52w:
-            score += 20
-
-        if volume_ratio >= 1.2:
-            score += 10
-
-        if wick_ratio >= 0.35:
-            score += 10
-
-        if score == 0:
-            return None
-
-        if price > reclaim_level:
-
-            setup_status = "Reclaimed Breakout"
-
-        elif failed_breakout and shakeout_dip:
-
-            setup_status = "Bear Trap / Sweep"
-
-        else:
-
-            setup_status = "Watch Shakeout"
-
-        return {
-
-            "Stock": symbol.replace(".NS", ""),
-
-            "Setup": setup_status,
-
-            "Price": round(price, 2),
-
-            "Support 1": support_1,
-
-            "Support 2": support_2,
-
-            "Reclaim Level": reclaim_level,
-
-            "Target (~7.5%)": projected_target,
-
-            "52W High": round(high52, 2),
-
-            "Dist 52W %": round(dist_52w_pct, 2),
-
-            "Volume Ratio": round(volume_ratio, 2),
-
-            "Sweep Score": score
-
-        }
-
-    except Exception:
-        return None
-
-
-# ==========================================
-# SCAN WITH RETRY
-# ==========================================
-
-def scan_market():
-
-    stocks = get_stocks()
-
-    results = []
-
-    raw_data_map = {}
-
-    missing = []
-
-    total = len(stocks)
-
-    progress = st.progress(0)
-
-    status = st.empty()
-
-    batch_size = 10
-
-    for start in range(
-        0,
-        total,
-        batch_size
-    ):
-
-        batch = stocks[
-            start:start + batch_size
-        ]
-
-        downloaded = None
+    if os.path.exists(TRADE_FILE):
 
         try:
 
-            downloaded = yf.download(
-                batch,
-                period="2y",
-                interval="1d",
-                group_by="ticker",
-                auto_adjust=True,
-                threads=False,
-                progress=False,
-                timeout=30
+            import shutil
+
+            shutil.copy2(
+                TRADE_FILE,
+                backup_file
             )
 
         except Exception:
+
             pass
 
-        for symbol in batch:
-
-            stock_data = extract_data(
-                downloaded,
-                symbol
-            )
-
-            result = (
-                analyse(symbol, stock_data)
-                if stock_data is not None
-                else None
-            )
-
-            if result:
-
-                results.append(result)
-
-                raw_data_map[symbol] = stock_data
-
-            else:
-
-                missing.append(symbol)
-
-        completed = min(
-            start + batch_size,
-            total
-        )
-
-        progress.progress(
-            completed / total
-        )
-
-        status.write(
-            f"Scanning {completed}/{total} | "
-            f"Analysed {len(results)}"
-        )
-
-        time.sleep(0.3)
-
-    retry_success = []
-
-    if missing:
-
-        status.write(
-            f"Retrying {len(missing)} missing stocks..."
-        )
-
-        for index, symbol in enumerate(missing):
-
-            try:
-
-                data = yf.download(
-                    symbol,
-                    period="2y",
-                    interval="1d",
-                    auto_adjust=True,
-                    progress=False,
-                    threads=False,
-                    timeout=25
-                )
-
-                if not data.empty:
-
-                    result = analyse(
-                        symbol,
-                        data
-                    )
-
-                    if result:
-
-                        results.append(result)
-
-                        raw_data_map[symbol] = data
-
-                        retry_success.append(symbol)
-
-            except Exception:
-                pass
-
-            time.sleep(0.5)
-
-    missing = [
-        s for s in missing
-        if s not in retry_success
-    ]
-
-    progress.empty()
-
-    status.empty()
-
-    return (
-        pd.DataFrame(results),
-        pd.DataFrame({
-            "Missing Stock": missing
-        }),
-        total,
-        len(retry_success),
-        raw_data_map
+    df.to_csv(
+        TRADE_FILE,
+        index=False
     )
 
 
-# ==========================================
-# HISTORY
-# ==========================================
+# ============================================================
+# CHECK ACTIVE TRADE
+# ============================================================
 
-def save_history(df):
+def get_active_trade(stock):
 
-    if df.empty:
+    trades = load_trade_history()
+
+    if trades.empty:
+
+        return None
+
+    active = trades[
+        (trades["Stock"].astype(str) == str(stock))
+        &
+        (trades["Trade Status"] == "ACTIVE")
+    ]
+
+    if active.empty:
+
+        return None
+
+    return active.iloc[-1]
+
+
+# ============================================================
+# CREATE NEW BUY TRADE
+# ============================================================
+
+def create_new_trade(row):
+
+    stock = str(row["Stock"])
+
+    # Existing active trade protection
+
+    active_trade = get_active_trade(stock)
+
+    if active_trade is not None:
+
+        return False
+
+    trades = load_trade_history()
+
+    trade_id = str(uuid.uuid4())
+
+    new_trade = {
+
+        "Trade ID": trade_id,
+
+        "Scan Date": datetime.now().strftime(
+            "%Y-%m-%d %H:%M:%S"
+        ),
+
+        "Stock": stock,
+
+        "Entry Price": float(row["Entry"]),
+
+        "Stop Loss": float(row["Stop Loss"]),
+
+        "Target 1": float(row["Target 1"]),
+
+        "Target 2": float(row["Target 2"]),
+
+        "Smart Score": int(row["Smart Score"]),
+
+        "Signal": str(row["Signal"]),
+
+        "Highest Price": float(row["Entry"]),
+
+        "Lowest Price": float(row["Entry"]),
+
+        "Trade Status": "ACTIVE",
+
+        "Exit Price": np.nan,
+
+        "Actual Return %": np.nan,
+
+        "Exit Date": None
+
+    }
+
+    trades = pd.concat(
+        [
+            trades,
+            pd.DataFrame([new_trade])
+        ],
+        ignore_index=True
+    )
+
+    save_trade_history(trades)
+
+    return True
+
+
+# ============================================================
+# REGISTER BUY SIGNALS
+# ============================================================
+
+def register_buy_signals(df):
+
+    if df is None or df.empty:
+
+        return 0
+
+    buy_df = df[
+        df["Signal"].isin([
+            "BUY",
+            "BUY + BREAKOUT"
+        ])
+    ]
+
+    created = 0
+
+    for _, row in buy_df.iterrows():
+
+        if create_new_trade(row):
+
+            created += 1
+
+    return created
+
+
+# ============================================================
+# UPDATE TRADE PRICE TRACKING
+# ============================================================
+
+def update_trade_tracking(raw_data_map):
+
+    trades = load_trade_history()
+
+    if trades.empty:
+
+        return trades
+
+    for index, trade in trades.iterrows():
+
+        if trade["Trade Status"] != "ACTIVE":
+
+            continue
+
+        stock = str(trade["Stock"])
+
+        symbol = stock + ".NS"
+
+        if symbol not in raw_data_map:
+
+            continue
+
+        data = raw_data_map[symbol]
+
+        if data is None or data.empty:
+
+            continue
+
+        entry = float(trade["Entry Price"])
+
+        stop = float(trade["Stop Loss"])
+
+        target1 = float(trade["Target 1"])
+
+        target2 = float(trade["Target 2"])
+
+        highest = float(trade["Highest Price"])
+
+        lowest = float(trade["Lowest Price"])
+
+        # Only candles after the trade-entry date.
+        # The entry date is excluded because the signal may
+        # have been generated using that day's closing price.
+
+        entry_date = pd.to_datetime(
+            trade["Scan Date"]
+        ).date()
+
+        dates = pd.to_datetime(
+            data.index
+        ).date
+
+        future_data = data[
+            np.array(dates) > entry_date
+        ]
+
+        if future_data.empty:
+
+            continue
+
+        status = "ACTIVE"
+
+        exit_price = np.nan
+
+        exit_date = None
+
+        for candle_date, candle in future_data.iterrows():
+
+            candle_high = float(candle["High"])
+
+            candle_low = float(candle["Low"])
+
+            highest = max(
+                highest,
+                candle_high
+            )
+
+            lowest = min(
+                lowest,
+                candle_low
+            )
+
+            hit_stop = candle_low <= stop
+
+            hit_target1 = candle_high >= target1
+
+            hit_target2 = candle_high >= target2
+
+            # Ambiguous: both SL and target touched
+            # in the same daily candle.
+
+            if hit_stop and (
+                hit_target1 or hit_target2
+            ):
+
+                status = "AMBIGUOUS"
+
+                exit_date = str(
+                    candle_date.date()
+                )
+
+                break
+
+            if hit_stop:
+
+                status = "STOP LOSS HIT"
+
+                exit_price = stop
+
+                exit_date = str(
+                    candle_date.date()
+                )
+
+                break
+
+            if hit_target2:
+
+                status = "TARGET 2 HIT"
+
+                exit_price = target2
+
+                exit_date = str(
+                    candle_date.date()
+                )
+
+                break
+
+            if hit_target1:
+
+                status = "TARGET 1 HIT"
+
+                exit_price = target1
+
+                exit_date = str(
+                    candle_date.date()
+                )
+
+                break
+
+        trades.at[
+            index,
+            "Highest Price"
+        ] = highest
+
+        trades.at[
+            index,
+            "Lowest Price"
+        ] = lowest
+
+        trades.at[
+            index,
+            "Trade Status"
+        ] = status
+
+        if status != "ACTIVE":
+
+            trades.at[
+                index,
+                "Exit Date"
+            ] = exit_date
+
+            if status != "AMBIGUOUS":
+
+                trades.at[
+                    index,
+                    "Exit Price"
+                ] = exit_price
+
+                actual_return = (
+                    (exit_price - entry)
+                    / entry
+                ) * 100
+
+                trades.at[
+                    index,
+                    "Actual Return %"
+                ] = round(
+                    actual_return,
+                    2
+                )
+
+    save_trade_history(trades)
+
+    return trades
+
+
+# ============================================================
+# MANUAL TRADE HISTORY DOWNLOAD
+# ============================================================
+
+def trade_history_download():
+
+    trades = load_trade_history()
+
+    return trades.to_csv(
+        index=False
+    ).encode("utf-8-sig")
+
+
+# ============================================================
+# PART 2 COMPLETED
+# ============================================================
+# ============================================================
+# PART 3 - STRATEGY PERFORMANCE ENGINE
+# ============================================================
+
+
+# ============================================================
+# PERFORMANCE SUMMARY
+# ============================================================
+
+def calculate_strategy_performance():
+
+    trades = load_trade_history()
+
+    if trades.empty:
+
+        return {
+
+            "Total BUY Trades": 0,
+            "Target 1 Hit": 0,
+            "Target 2 Hit": 0,
+            "Stop Loss Hit": 0,
+            "Active Trades": 0,
+            "Ambiguous Trades": 0,
+            "Win Rate %": 0,
+            "Average Return %": 0,
+            "Total Profit / Loss %": 0
+
+        }
+
+    total = len(trades)
+
+    target1 = (
+        trades["Trade Status"] == "TARGET 1 HIT"
+    ).sum()
+
+    target2 = (
+        trades["Trade Status"] == "TARGET 2 HIT"
+    ).sum()
+
+    stop_loss = (
+        trades["Trade Status"] == "STOP LOSS HIT"
+    ).sum()
+
+    active = (
+        trades["Trade Status"] == "ACTIVE"
+    ).sum()
+
+    ambiguous = (
+        trades["Trade Status"] == "AMBIGUOUS"
+    ).sum()
+
+    completed = trades[
+        trades["Trade Status"].isin([
+            "TARGET 1 HIT",
+            "TARGET 2 HIT",
+            "STOP LOSS HIT"
+        ])
+    ].copy()
+
+    wins = (
+        (completed["Trade Status"] == "TARGET 1 HIT")
+        |
+        (completed["Trade Status"] == "TARGET 2 HIT")
+    ).sum()
+
+    decisive = len(completed)
+
+    win_rate = (
+        wins / decisive * 100
+        if decisive > 0
+        else 0
+    )
+
+    returns = pd.to_numeric(
+        completed["Actual Return %"],
+        errors="coerce"
+    ).dropna()
+
+    average_return = (
+        returns.mean()
+        if not returns.empty
+        else 0
+    )
+
+    total_return = returns.sum()
+
+    return {
+
+        "Total BUY Trades": total,
+
+        "Target 1 Hit": int(target1),
+
+        "Target 2 Hit": int(target2),
+
+        "Stop Loss Hit": int(stop_loss),
+
+        "Active Trades": int(active),
+
+        "Ambiguous Trades": int(ambiguous),
+
+        "Win Rate %": round(
+            win_rate,
+            2
+        ),
+
+        "Average Return %": round(
+            average_return,
+            2
+        ),
+
+        "Total Profit / Loss %": round(
+            total_return,
+            2
+        )
+
+    }
+
+
+# ============================================================
+# TOP 10 HISTORY DATABASE
+# ============================================================
+
+TOP10_COLUMNS = [
+
+    "Scan ID",
+    "Scan Date",
+    "Rank",
+    "Stock",
+    "Entry",
+    "Stop Loss",
+    "Target 1",
+    "Target 2",
+    "Smart Score",
+    "Trade Status",
+    "Actual Return %"
+
+]
+
+
+def load_top10_history():
+
+    df = load_csv_safe(
+        TOP10_FILE
+    )
+
+    for col in TOP10_COLUMNS:
+
+        if col not in df.columns:
+
+            df[col] = np.nan
+
+    return df[TOP10_COLUMNS]
+
+
+def save_top10_history(df):
+
+    df.to_csv(
+        TOP10_FILE,
+        index=False
+    )
+
+
+# ============================================================
+# RECORD TOP 10 OF EACH SCAN
+# ============================================================
+
+def record_top10(top10):
+
+    if top10 is None or top10.empty:
+
+        return
+
+    history = load_top10_history()
+
+    scan_id = str(uuid.uuid4())
+
+    scan_date = datetime.now().strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
+
+    rows = []
+
+    for rank, (_, row) in enumerate(
+        top10.iterrows(),
+        start=1
+    ):
+
+        rows.append({
+
+            "Scan ID": scan_id,
+
+            "Scan Date": scan_date,
+
+            "Rank": rank,
+
+            "Stock": row["Stock"],
+
+            "Entry": row["Entry"],
+
+            "Stop Loss": row["Stop Loss"],
+
+            "Target 1": row["Target 1"],
+
+            "Target 2": row["Target 2"],
+
+            "Smart Score": row["Smart Score"],
+
+            "Trade Status": "ACTIVE",
+
+            "Actual Return %": np.nan
+
+        })
+
+    new_history = pd.DataFrame(rows)
+
+    history = pd.concat(
+        [
+            history,
+            new_history
+        ],
+        ignore_index=True
+    )
+
+    save_top10_history(history)
+
+
+# ============================================================
+# UPDATE TOP 10 PERFORMANCE
+# ============================================================
+
+def update_top10_performance():
+
+    top10 = load_top10_history()
+
+    trades = load_trade_history()
+
+    if top10.empty or trades.empty:
+
+        return top10
+
+    for index, row in top10.iterrows():
+
+        matching = trades[
+            (
+                trades["Stock"].astype(str)
+                == str(row["Stock"])
+            )
+            &
+            (
+                pd.to_datetime(
+                    trades["Scan Date"]
+                ).dt.strftime("%Y-%m-%d %H:%M:%S")
+                == str(row["Scan Date"])
+            )
+        ]
+
+        if matching.empty:
+
+            continue
+
+        trade = matching.iloc[-1]
+
+        top10.at[
+            index,
+            "Trade Status"
+        ] = trade["Trade Status"]
+
+        top10.at[
+            index,
+            "Actual Return %"
+        ] = trade["Actual Return %"]
+
+    save_top10_history(top10)
+
+    return top10
+
+
+# ============================================================
+# TOP 10 PERFORMANCE SUMMARY
+# ============================================================
+
+def calculate_top10_performance():
+
+    top10 = update_top10_performance()
+
+    if top10.empty:
+
+        return {
+
+            "Total": 0,
+            "Target 1": 0,
+            "Target 2": 0,
+            "Stop Loss": 0,
+            "Active": 0,
+            "Ambiguous": 0
+
+        }
+
+    return {
+
+        "Total": len(top10),
+
+        "Target 1": int(
+            (
+                top10["Trade Status"]
+                == "TARGET 1 HIT"
+            ).sum()
+        ),
+
+        "Target 2": int(
+            (
+                top10["Trade Status"]
+                == "TARGET 2 HIT"
+            ).sum()
+        ),
+
+        "Stop Loss": int(
+            (
+                top10["Trade Status"]
+                == "STOP LOSS HIT"
+            ).sum()
+        ),
+
+        "Active": int(
+            (
+                top10["Trade Status"]
+                == "ACTIVE"
+            ).sum()
+        ),
+
+        "Ambiguous": int(
+            (
+                top10["Trade Status"]
+                == "AMBIGUOUS"
+            ).sum()
+        )
+
+    }
+
+
+# ============================================================
+# FLUOROCHEM BENCHMARK COMPARISON
+# ============================================================
+
+def fluorochem_comparison():
+
+    trades = load_trade_history()
+
+    if trades.empty:
+
+        return pd.DataFrame()
+
+    fluorochem = trades[
+        trades["Stock"].astype(str).str.upper()
+        == "FLUOROCHEM"
+    ]
+
+    if fluorochem.empty:
+
+        return pd.DataFrame()
+
+    benchmark = fluorochem.iloc[-1]
+
+    comparison = trades.copy()
+
+    comparison["Score Difference"] = (
+        pd.to_numeric(
+            comparison["Smart Score"],
+            errors="coerce"
+        )
+        -
+        pd.to_numeric(
+            benchmark["Smart Score"],
+            errors="coerce"
+        )
+    )
+
+    comparison["Return Difference %"] = (
+        pd.to_numeric(
+            comparison["Actual Return %"],
+            errors="coerce"
+        )
+        -
+        pd.to_numeric(
+            pd.Series([
+                benchmark["Actual Return %"]
+            ]),
+            errors="coerce"
+        ).iloc[0]
+    )
+
+    comparison["Benchmark"] = np.where(
+        comparison["Stock"].astype(str).str.upper()
+        == "FLUOROCHEM",
+        "YES",
+        "NO"
+    )
+
+    return comparison
+
+
+# ============================================================
+# PERFORMANCE CSV EXPORT
+# ============================================================
+
+def performance_csv():
+
+    trades = load_trade_history()
+
+    return trades.to_csv(
+        index=False
+    ).encode("utf-8-sig")
+
+
+# ============================================================
+# PART 3 COMPLETED
+# ============================================================
+# ============================================================
+# PART 4 - SWING MOMENTUM DISCOVERY
+# ============================================================
+
+
+# ============================================================
+# DISCOVERY DATABASE COLUMNS
+# ============================================================
+
+DISCOVERY_COLUMNS = [
+
+    "Scan ID",
+    "Scan Date",
+    "Stock",
+    "Price",
+    "Smart Score",
+    "RSI",
+    "Volume Ratio",
+    "Trend Score",
+    "Breakout Score",
+    "EMA Score",
+    "Signal",
+    "Discovery Status"
+
+]
+
+
+# ============================================================
+# LOAD DISCOVERY HISTORY
+# ============================================================
+
+def load_discovery_history():
+
+    df = load_csv_safe(
+        DISCOVERY_FILE
+    )
+
+    for col in DISCOVERY_COLUMNS:
+
+        if col not in df.columns:
+
+            df[col] = np.nan
+
+    return df[DISCOVERY_COLUMNS]
+
+
+# ============================================================
+# SAVE DISCOVERY HISTORY
+# ============================================================
+
+def save_discovery_history(df):
+
+    df.to_csv(
+        DISCOVERY_FILE,
+        index=False
+    )
+
+
+# ============================================================
+# SWING MOMENTUM DISCOVERY
+# ============================================================
+
+def analyse_swing_discovery(df):
+
+    if df is None or df.empty:
+
+        return pd.DataFrame()
+
+    data = df.copy()
+
+    # Original BUY stocks excluded.
+    # Their records remain in the Original BUY section.
+
+    original_buy = data[
+        data["Signal"].isin([
+            "BUY",
+            "BUY + BREAKOUT"
+        ])
+    ]
+
+    discovery = data[
+        ~data["Signal"].isin([
+            "BUY",
+            "BUY + BREAKOUT"
+        ])
+    ].copy()
+
+    if discovery.empty:
+
+        return pd.DataFrame()
+
+    # ========================================================
+    # DISCOVERY CONDITIONS
+    # ========================================================
+
+    discovery["Discovery Status"] = np.select(
+
+        [
+
+            (
+                (discovery["Trend Score"] >= 30)
+                &
+                (discovery["RSI"] >= 50)
+                &
+                (discovery["RSI"] <= 70)
+                &
+                (discovery["Volume Ratio"] >= 1.2)
+            ),
+
+            (
+                (discovery["Trend Score"] >= 15)
+                &
+                (discovery["RSI"] >= 50)
+                &
+                (discovery["RSI"] <= 70)
+                &
+                (discovery["Volume Ratio"] >= 1.5)
+            )
+
+        ],
+
+        [
+
+            "STRONG SWING DISCOVERY",
+
+            "MOMENTUM DISCOVERY"
+
+        ],
+
+        default="WATCH DISCOVERY"
+
+    )
+
+    # ========================================================
+    # REMOVE WEAK DISCOVERY STOCKS
+    # ========================================================
+
+    discovery = discovery[
+        discovery["Discovery Status"].isin([
+            "STRONG SWING DISCOVERY",
+            "MOMENTUM DISCOVERY"
+        ])
+    ].copy()
+
+    if discovery.empty:
+
+        return pd.DataFrame()
+
+    # ========================================================
+    # RANKING
+    # ========================================================
+
+    discovery = discovery.sort_values(
+
+        [
+            "Smart Score",
+            "Volume Ratio",
+            "Trend Score"
+        ],
+
+        ascending=[
+            False,
+            False,
+            False
+        ]
+
+    )
+
+    discovery = (
+        discovery
+        .head(10)
+        .reset_index(drop=True)
+    )
+
+    return discovery
+
+
+# ============================================================
+# RECORD SWING DISCOVERY
+# ============================================================
+
+def record_swing_discovery(discovery):
+
+    if discovery is None or discovery.empty:
+
+        return
+
+    history = load_discovery_history()
+
+    scan_id = str(
+        uuid.uuid4()
+    )
+
+    scan_date = datetime.now().strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
+
+    new_rows = []
+
+    for _, row in discovery.iterrows():
+
+        new_rows.append({
+
+            "Scan ID": scan_id,
+
+            "Scan Date": scan_date,
+
+            "Stock": row["Stock"],
+
+            "Price": row["Price"],
+
+            "Smart Score": row["Smart Score"],
+
+            "RSI": row["RSI"],
+
+            "Volume Ratio": row["Volume Ratio"],
+
+            "Trend Score": row["Trend Score"],
+
+            "Breakout Score": row["Breakout Score"],
+
+            "EMA Score": row["EMA Score"],
+
+            "Signal": row["Signal"],
+
+            "Discovery Status": row["Discovery Status"]
+
+        })
+
+    new_df = pd.DataFrame(
+        new_rows
+    )
+
+    history = pd.concat(
+        [
+            history,
+            new_df
+        ],
+        ignore_index=True
+    )
+
+    save_discovery_history(history)
+
+
+# ============================================================
+# FLUOROCHEM DISCOVERY COMPARISON
+# ============================================================
+
+def compare_discovery_with_fluorochem(discovery):
+
+    if discovery is None or discovery.empty:
+
+        return pd.DataFrame()
+
+    benchmark = discovery[
+        discovery["Stock"].astype(str).str.upper()
+        == "FLUOROCHEM"
+    ]
+
+    if benchmark.empty:
+
+        return discovery.copy()
+
+    benchmark_score = float(
+        benchmark.iloc[0]["Smart Score"]
+    )
+
+    result = discovery.copy()
+
+    result["FLUOROCHEM Score Difference"] = (
+        result["Smart Score"]
+        - benchmark_score
+    )
+
+    result["Benchmark Stock"] = np.where(
+
+        result["Stock"].astype(str).str.upper()
+        == "FLUOROCHEM",
+
+        "YES",
+
+        "NO"
+
+    )
+
+    return result
+
+
+# ============================================================
+# DISCOVERY HISTORY EXPORT
+# ============================================================
+
+def discovery_history_download():
+
+    history = load_discovery_history()
+
+    return history.to_csv(
+        index=False
+    ).encode("utf-8-sig")
+
+
+# ============================================================
+# PART 4 COMPLETED
+# ============================================================
+# ============================================================
+# PART 5 - FLUOROCHEM ADVANCED BENCHMARK COMPARISON
+# ============================================================
+
+
+# ============================================================
+# BENCHMARK STOCK
+# ============================================================
+
+BENCHMARK_STOCK = "FLUOROCHEM"
+
+
+# ============================================================
+# LOAD ORIGINAL BUY DATA
+# ============================================================
+
+def get_original_buy_stocks(df):
+
+    if df is None or df.empty:
+
+        return pd.DataFrame()
+
+    return df[
+        df["Signal"].isin([
+            "BUY",
+            "BUY + BREAKOUT"
+        ])
+    ].copy()
+
+
+# ============================================================
+# FLUOROCHEM COMPARISON
+# ============================================================
+
+def advanced_fluorochem_comparison(df):
+
+    if df is None or df.empty:
+
+        return pd.DataFrame()
+
+    buy_df = get_original_buy_stocks(df)
+
+    if buy_df.empty:
+
+        return pd.DataFrame()
+
+    # Benchmark must exist in today's BUY list.
+
+    benchmark = buy_df[
+        buy_df["Stock"].astype(str).str.upper()
+        == BENCHMARK_STOCK
+    ]
+
+    if benchmark.empty:
+
+        return pd.DataFrame()
+
+    benchmark_row = benchmark.iloc[0]
+
+    benchmark_score = float(
+        benchmark_row["Smart Score"]
+    )
+
+    benchmark_rsi = float(
+        benchmark_row["RSI"]
+    )
+
+    benchmark_volume = float(
+        benchmark_row["Volume Ratio"]
+    )
+
+    benchmark_trend = float(
+        benchmark_row["Trend Score"]
+    )
+
+    benchmark_breakout = float(
+        benchmark_row["Breakout Score"]
+    )
+
+    benchmark_ema = float(
+        benchmark_row["EMA Score"]
+    )
+
+    comparison = buy_df.copy()
+
+    # ========================================================
+    # SCORE DIFFERENCES
+    # ========================================================
+
+    comparison["Smart Score Difference"] = (
+        comparison["Smart Score"]
+        - benchmark_score
+    )
+
+    comparison["RSI Difference"] = (
+        comparison["RSI"]
+        - benchmark_rsi
+    )
+
+    comparison["Volume Difference"] = (
+        comparison["Volume Ratio"]
+        - benchmark_volume
+    )
+
+    comparison["Trend Difference"] = (
+        comparison["Trend Score"]
+        - benchmark_trend
+    )
+
+    comparison["Breakout Difference"] = (
+        comparison["Breakout Score"]
+        - benchmark_breakout
+    )
+
+    comparison["EMA Difference"] = (
+        comparison["EMA Score"]
+        - benchmark_ema
+    )
+
+    # ========================================================
+    # BENCHMARK IDENTIFICATION
+    # ========================================================
+
+    comparison["Benchmark"] = np.where(
+
+        comparison["Stock"].astype(str).str.upper()
+        == BENCHMARK_STOCK,
+
+        "BENCHMARK",
+
+        "COMPARISON"
+
+    )
+
+    # ========================================================
+    # COMPARISON RANKING
+    # ========================================================
+
+    comparison = comparison.sort_values(
+
+        [
+            "Volume Ratio",
+            "Trend Score",
+            "Smart Score"
+        ],
+
+        ascending=[
+            False,
+            False,
+            False
+        ]
+
+    ).reset_index(drop=True)
+
+    comparison.insert(
+
+        0,
+
+        "Comparison Rank",
+
+        range(
+            1,
+            len(comparison) + 1
+        )
+
+    )
+
+    return comparison
+
+
+# ============================================================
+# HISTORICAL ACTUAL PERFORMANCE COMPARISON
+# ============================================================
+
+def fluorochem_actual_performance():
+
+    trades = load_trade_history()
+
+    if trades.empty:
+
+        return pd.DataFrame()
+
+    trades["Actual Return %"] = pd.to_numeric(
+        trades["Actual Return %"],
+        errors="coerce"
+    )
+
+    trades["Smart Score"] = pd.to_numeric(
+        trades["Smart Score"],
+        errors="coerce"
+    )
+
+    completed = trades[
+        trades["Trade Status"].isin([
+            "TARGET 1 HIT",
+            "TARGET 2 HIT",
+            "STOP LOSS HIT"
+        ])
+    ].copy()
+
+    if completed.empty:
+
+        return pd.DataFrame()
+
+    summary = completed.groupby(
+        "Stock"
+    ).agg(
+
+        Total_Trades=(
+            "Trade ID",
+            "count"
+        ),
+
+        Average_Return=(
+            "Actual Return %",
+            "mean"
+        ),
+
+        Average_Smart_Score=(
+            "Smart Score",
+            "mean"
+        )
+
+    ).reset_index()
+
+    summary = summary.rename(
+
+        columns={
+
+            "Total_Trades": "Completed Trades",
+
+            "Average_Return": "Average Return %",
+
+            "Average_Smart_Score": "Average Smart Score"
+
+        }
+
+    )
+
+    benchmark = summary[
+        summary["Stock"].astype(str).str.upper()
+        == BENCHMARK_STOCK
+    ]
+
+    if not benchmark.empty:
+
+        benchmark_return = float(
+            benchmark.iloc[0]["Average Return %"]
+        )
+
+        summary["Return Difference vs FLUOROCHEM"] = (
+            summary["Average Return %"]
+            - benchmark_return
+        )
+
+    else:
+
+        summary["Return Difference vs FLUOROCHEM"] = np.nan
+
+    summary = summary.sort_values(
+
+        "Average Return %",
+
+        ascending=False
+
+    ).reset_index(drop=True)
+
+    return summary
+
+
+# ============================================================
+# BENCHMARK PERFORMANCE RANKING
+# ============================================================
+
+def benchmark_performance_ranking(df):
+
+    if df is None or df.empty:
+
+        return pd.DataFrame()
+
+    comparison = advanced_fluorochem_comparison(df)
+
+    if comparison.empty:
+
+        return pd.DataFrame()
+
+    columns = [
+
+        "Comparison Rank",
+        "Stock",
+        "Smart Score",
+        "RSI",
+        "Volume Ratio",
+        "Trend Score",
+        "Breakout Score",
+        "EMA Score",
+        "Smart Score Difference",
+        "Volume Difference",
+        "Benchmark"
+
+    ]
+
+    available = [
+
+        col for col in columns
+
+        if col in comparison.columns
+
+    ]
+
+    return comparison[available].copy()
+
+
+# ============================================================
+# BENCHMARK CSV EXPORT
+# ============================================================
+
+def benchmark_csv_download(df):
+
+    comparison = advanced_fluorochem_comparison(df)
+
+    return comparison.to_csv(
+        index=False
+    ).encode("utf-8-sig")
+
+
+# ============================================================
+# PART 5 COMPLETED
+# ============================================================
+# ============================================================
+# PART 6 - DAILY SCAN HISTORY SYSTEM
+# ============================================================
+
+import uuid
+
+# ============================================================
+# FILE CONFIGURATION
+# ============================================================
+
+SCAN_HISTORY_FILE = "anand_daily_scan_history.csv"
+
+TOP10_HISTORY_FILE = "anand_top10_history.csv"
+
+
+# ============================================================
+# SAFE CSV LOADER
+# ============================================================
+
+def load_csv_safe(file_path):
+
+    try:
+
+        if os.path.exists(file_path):
+
+            return pd.read_csv(file_path)
+
+    except Exception:
+
+        pass
+
+    return pd.DataFrame()
+
+
+# ============================================================
+# SAVE DAILY SCAN HISTORY
+# ============================================================
+
+def save_daily_scan_history(df):
+
+    if df is None or df.empty:
+
+        return None
+
+    scan_id = str(uuid.uuid4())
+
+    scan_date = datetime.now().strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
+
+    history = df.copy()
+
+    history.insert(
+        0,
+        "Scan ID",
+        scan_id
+    )
+
+    history.insert(
+        1,
+        "Scan Date",
+        scan_date
+    )
+
+    old_history = load_csv_safe(
+        SCAN_HISTORY_FILE
+    )
+
+    updated_history = pd.concat(
+        [
+            old_history,
+            history
+        ],
+        ignore_index=True
+    )
+
+    updated_history.to_csv(
+        SCAN_HISTORY_FILE,
+        index=False
+    )
+
+    return scan_id
+
+
+# ============================================================
+# SAVE TOP 10 HISTORY
+# ============================================================
+
+def save_top10_history(df, scan_id):
+
+    if df is None or df.empty:
+
         return
 
     history = df.copy()
 
-    history["Scan Date"] = datetime.now().strftime(
-        "%Y-%m-%d %H:%M"
+    history.insert(
+        0,
+        "Scan ID",
+        scan_id
     )
 
-    if os.path.exists(HISTORY_FILE):
+    history.insert(
+        1,
+        "Scan Date",
+        datetime.now().strftime(
+            "%Y-%m-%d %H:%M:%S"
+        )
+    )
 
-        old = pd.read_csv(HISTORY_FILE)
+    old_history = load_csv_safe(
+        TOP10_HISTORY_FILE
+    )
 
-        history = pd.concat(
-            [old, history],
+    updated_history = pd.concat(
+        [
+            old_history,
+            history
+        ],
+        ignore_index=True
+    )
+
+    updated_history.to_csv(
+        TOP10_HISTORY_FILE,
+        index=False
+    )
+
+
+# ============================================================
+# LOAD DAILY HISTORY
+# ============================================================
+
+def get_daily_scan_history():
+
+    return load_csv_safe(
+        SCAN_HISTORY_FILE
+    )
+
+
+# ============================================================
+# LOAD TOP 10 HISTORY
+# ============================================================
+
+def get_top10_scan_history():
+
+    return load_csv_safe(
+        TOP10_HISTORY_FILE
+    )
+
+
+# ============================================================
+# STOCK WISE HISTORY
+# ============================================================
+
+def get_stock_history(stock_symbol):
+
+    history = get_daily_scan_history()
+
+    if history.empty:
+
+        return pd.DataFrame()
+
+    return history[
+        history["Stock"].astype(str).str.upper()
+        == stock_symbol.upper()
+    ].copy()
+
+
+# ============================================================
+# FLUOROCHEM HISTORICAL SCANS
+# ============================================================
+
+def get_fluorochem_history():
+
+    return get_stock_history(
+        "FLUOROCHEM"
+    )
+
+
+# ============================================================
+# HISTORY CSV DOWNLOAD
+# ============================================================
+
+def download_daily_history():
+
+    history = get_daily_scan_history()
+
+    return history.to_csv(
+        index=False
+    ).encode("utf-8-sig")
+
+
+def download_top10_history():
+
+    history = get_top10_scan_history()
+
+    return history.to_csv(
+        index=False
+    ).encode("utf-8-sig")
+
+
+# ============================================================
+# HISTORY SUMMARY
+# ============================================================
+
+def get_history_summary():
+
+    history = get_daily_scan_history()
+
+    if history.empty:
+
+        return {
+
+            "Total Scans": 0,
+
+            "Total Records": 0,
+
+            "Unique Stocks": 0
+
+        }
+
+    return {
+
+        "Total Scans": history["Scan ID"].nunique(),
+
+        "Total Records": len(history),
+
+        "Unique Stocks": history["Stock"].nunique()
+
+    }
+
+
+# ============================================================
+# PART 6 COMPLETED
+# ============================================================
+============================================================
+
+ANAND STOCK SCANNER PRO V8.3
+
+PART 7 - ADVANCED STRATEGY VALIDATION ENGINE
+
+============================================================
+
+============================================================
+
+VALIDATION SETTINGS
+
+============================================================
+
+VALIDATION_STATUSES = [
+"TARGET 1 HIT",
+"TARGET 2 HIT",
+"STOP LOSS HIT",
+"ACTIVE",
+"AMBIGUOUS"
+]
+
+============================================================
+
+LOAD VALIDATION DATA
+
+============================================================
+
+def load_validation_data():
+
+trades = load_trade_history()
+
+if trades.empty:
+    return pd.DataFrame()
+
+trades = trades.copy()
+
+trades["Smart Score"] = pd.to_numeric(
+    trades["Smart Score"],
+    errors="coerce"
+)
+
+trades["Actual Return %"] = pd.to_numeric(
+    trades["Actual Return %"],
+    errors="coerce"
+)
+
+trades["Entry Price"] = pd.to_numeric(
+    trades["Entry Price"],
+    errors="coerce"
+)
+
+return trades
+
+============================================================
+
+COMPLETED TRADE VALIDATION
+
+============================================================
+
+def get_completed_validation_trades():
+
+trades = load_validation_data()
+
+if trades.empty:
+    return pd.DataFrame()
+
+completed = trades[
+    trades["Trade Status"].isin([
+        "TARGET 1 HIT",
+        "TARGET 2 HIT",
+        "STOP LOSS HIT"
+    ])
+].copy()
+
+return completed
+
+============================================================
+
+STRATEGY SUCCESS RATE
+
+============================================================
+
+def calculate_advanced_success_rate():
+
+trades = load_validation_data()
+
+if trades.empty:
+
+    return {
+        "Total Trades": 0,
+        "Completed Trades": 0,
+        "Winning Trades": 0,
+        "Losing Trades": 0,
+        "Active Trades": 0,
+        "Ambiguous Trades": 0,
+        "Success Rate %": 0,
+        "Average Return %": 0,
+        "Total Return %": 0
+    }
+
+completed = trades[
+    trades["Trade Status"].isin([
+        "TARGET 1 HIT",
+        "TARGET 2 HIT",
+        "STOP LOSS HIT"
+    ])
+].copy()
+
+wins = completed[
+    completed["Trade Status"].isin([
+        "TARGET 1 HIT",
+        "TARGET 2 HIT"
+    ])
+]
+
+losses = completed[
+    completed["Trade Status"] == "STOP LOSS HIT"
+]
+
+active = trades[
+    trades["Trade Status"] == "ACTIVE"
+]
+
+ambiguous = trades[
+    trades["Trade Status"] == "AMBIGUOUS"
+]
+
+decisive = len(completed)
+
+success_rate = (
+    len(wins) / decisive * 100
+    if decisive > 0 else 0
+)
+
+returns = pd.to_numeric(
+    completed["Actual Return %"],
+    errors="coerce"
+).dropna()
+
+average_return = (
+    returns.mean()
+    if not returns.empty else 0
+)
+
+total_return = (
+    returns.sum()
+    if not returns.empty else 0
+)
+
+return {
+
+    "Total Trades": len(trades),
+
+    "Completed Trades": len(completed),
+
+    "Winning Trades": len(wins),
+
+    "Losing Trades": len(losses),
+
+    "Active Trades": len(active),
+
+    "Ambiguous Trades": len(ambiguous),
+
+    "Success Rate %": round(
+        success_rate, 2
+    ),
+
+    "Average Return %": round(
+        average_return, 2
+    ),
+
+    "Total Return %": round(
+        total_return, 2
+    )
+
+}
+
+============================================================
+
+STOCK WISE PERFORMANCE
+
+============================================================
+
+def calculate_stock_wise_performance():
+
+completed = get_completed_validation_trades()
+
+if completed.empty:
+    return pd.DataFrame()
+
+result = completed.groupby(
+    "Stock"
+).agg(
+
+    Total_Trades=(
+        "Trade ID",
+        "count"
+    ),
+
+    Average_Return=(
+        "Actual Return %",
+        "mean"
+    ),
+
+    Total_Return=(
+        "Actual Return %",
+        "sum"
+    ),
+
+    Average_Score=(
+        "Smart Score",
+        "mean"
+    )
+
+).reset_index()
+
+wins = completed[
+    completed["Trade Status"].isin([
+        "TARGET 1 HIT",
+        "TARGET 2 HIT"
+    ])
+].groupby("Stock").size()
+
+result["Winning Trades"] = (
+    result["Stock"]
+    .map(wins)
+    .fillna(0)
+    .astype(int)
+)
+
+result["Success Rate %"] = (
+    result["Winning Trades"]
+    / result["Total_Trades"]
+    * 100
+)
+
+result.rename(
+
+    columns={
+
+        "Total_Trades": "Completed Trades",
+
+        "Average_Return": "Average Return %",
+
+        "Total_Return": "Total Return %",
+
+        "Average_Score": "Average Smart Score"
+
+    },
+
+    inplace=True
+
+)
+
+return result.sort_values(
+    "Success Rate %",
+    ascending=False
+).reset_index(drop=True)
+
+============================================================
+
+SMART SCORE PERFORMANCE ANALYSIS
+
+============================================================
+
+def calculate_score_wise_performance():
+
+completed = get_completed_validation_trades()
+
+if completed.empty:
+    return pd.DataFrame()
+
+completed["Score Category"] = pd.cut(
+
+    completed["Smart Score"],
+
+    bins=[
+        -1,
+        50,
+        60,
+        70,
+        80,
+        90,
+        101
+    ],
+
+    labels=[
+        "Below 50",
+        "50-60",
+        "60-70",
+        "70-80",
+        "80-90",
+        "90-100"
+    ]
+
+)
+
+result = completed.groupby(
+    "Score Category",
+    observed=False
+).agg(
+
+    Total_Trades=(
+        "Trade ID",
+        "count"
+    ),
+
+    Average_Return=(
+        "Actual Return %",
+        "mean"
+    )
+
+).reset_index()
+
+wins = completed[
+    completed["Trade Status"].isin([
+        "TARGET 1 HIT",
+        "TARGET 2 HIT"
+    ])
+].groupby("Score Category", observed=False).size()
+
+result["Winning Trades"] = (
+    result["Score Category"]
+    .map(wins)
+    .fillna(0)
+    .astype(int)
+)
+
+result["Success Rate %"] = np.where(
+
+    result["Total_Trades"] > 0,
+
+    result["Winning Trades"]
+    / result["Total_Trades"]
+    * 100,
+
+    0
+
+)
+
+return result
+
+============================================================
+
+FLUOROCHEM HISTORICAL BENCHMARK
+
+============================================================
+
+def calculate_fluorochem_benchmark_performance():
+
+completed = get_completed_validation_trades()
+
+if completed.empty:
+    return pd.DataFrame()
+
+completed["Stock"] = (
+    completed["Stock"]
+    .astype(str)
+    .str.upper()
+)
+
+benchmark = completed[
+    completed["Stock"] == "FLUOROCHEM"
+]
+
+if benchmark.empty:
+    return pd.DataFrame()
+
+benchmark_win_rate = (
+    benchmark["Trade Status"].isin([
+        "TARGET 1 HIT",
+        "TARGET 2 HIT"
+    ]).mean() * 100
+)
+
+benchmark_average_return = (
+    benchmark["Actual Return %"].mean()
+)
+
+comparison = completed.groupby(
+    "Stock"
+).agg(
+
+    Total_Trades=(
+        "Trade ID",
+        "count"
+    ),
+
+    Average_Return=(
+        "Actual Return %",
+        "mean"
+    )
+
+).reset_index()
+
+comparison["Success Rate %"] = (
+
+    comparison["Stock"].map(
+
+        completed[
+            completed["Trade Status"].isin([
+                "TARGET 1 HIT",
+                "TARGET 2 HIT"
+            ])
+        ].groupby("Stock").size()
+
+    ).fillna(0)
+
+    /
+
+    comparison["Total_Trades"]
+
+    * 100
+
+)
+
+comparison["Return Difference vs FLUOROCHEM"] = (
+
+    comparison["Average_Return"]
+    - benchmark_average_return
+
+)
+
+comparison["Success Difference vs FLUOROCHEM"] = (
+
+    comparison["Success Rate %"]
+    - benchmark_win_rate
+
+)
+
+return comparison.sort_values(
+    "Average_Return",
+    ascending=False
+).reset_index(drop=True)
+
+============================================================
+
+TRADE STATUS SUMMARY
+
+============================================================
+
+def calculate_trade_status_summary():
+
+trades = load_validation_data()
+
+if trades.empty:
+    return pd.DataFrame()
+
+summary = (
+    trades["Trade Status"]
+    .value_counts()
+    .rename_axis("Trade Status")
+    .reset_index(name="Count")
+)
+
+return summary
+
+============================================================
+
+VALIDATION CSV DOWNLOAD
+
+============================================================
+
+def download_validation_report():
+
+report = load_validation_data()
+
+return report.to_csv(
+    index=False
+).encode("utf-8-sig")
+
+============================================================
+
+PART 7 COMPLETED
+
+============================================================
+# ============================================================
+# ANAND STOCK SCANNER PRO V8.3
+# PART 12 - MASTER DUPLICATE TRADE PROTECTION
+# ============================================================
+
+import os
+import uuid
+import pandas as pd
+import numpy as np
+from datetime import datetime
+
+
+# ============================================================
+# MASTER TRADE DATABASE LOCK
+# ============================================================
+
+TRADE_LOCK_FILE = TRADE_FILE + ".lock"
+
+
+# ============================================================
+# NORMALIZE STOCK SYMBOL
+# ============================================================
+
+def normalize_stock_symbol(stock):
+
+    return str(stock).strip().upper().replace(".NS", "")
+
+
+# ============================================================
+# CHECK ACTIVE TRADE
+# ============================================================
+
+def master_get_active_trade(stock):
+
+    stock = normalize_stock_symbol(stock)
+
+    trades = load_trade_history()
+
+    if trades.empty:
+        return None
+
+    active = trades[
+        (
+            trades["Stock"]
+            .apply(normalize_stock_symbol)
+            == stock
+        )
+        &
+        (
+            trades["Trade Status"]
+            == "ACTIVE"
+        )
+    ]
+
+    if active.empty:
+        return None
+
+    return active.iloc[-1]
+
+
+# ============================================================
+# MASTER TRADE CREATION
+# ============================================================
+
+def master_create_new_trade(row):
+
+    stock = normalize_stock_symbol(
+        row["Stock"]
+    )
+
+    # --------------------------------------------------------
+    # DUPLICATE LOCK
+    # --------------------------------------------------------
+
+    try:
+
+        lock_fd = os.open(
+            TRADE_LOCK_FILE,
+            os.O_CREAT | os.O_EXCL | os.O_WRONLY
+        )
+
+    except FileExistsError:
+
+        return False
+
+    try:
+
+        trades = load_trade_history()
+
+        # ----------------------------------------------------
+        # EXISTING ACTIVE TRADE CHECK
+        # ----------------------------------------------------
+
+        if not trades.empty:
+
+            active = trades[
+                (
+                    trades["Stock"]
+                    .apply(normalize_stock_symbol)
+                    == stock
+                )
+                &
+                (
+                    trades["Trade Status"]
+                    == "ACTIVE"
+                )
+            ]
+
+            if not active.empty:
+
+                return False
+
+        # ----------------------------------------------------
+        # VALIDATE ENTRY
+        # ----------------------------------------------------
+
+        entry = float(row["Entry"])
+
+        stop = float(row["Stop Loss"])
+
+        target1 = float(row["Target 1"])
+
+        target2 = float(row["Target 2"])
+
+        if not (
+            entry > stop > 0
+            and target1 > entry
+            and target2 > target1
+        ):
+
+            return False
+
+        # ----------------------------------------------------
+        # CREATE NEW TRADE
+        # ----------------------------------------------------
+
+        new_trade = {
+
+            "Trade ID": str(uuid.uuid4()),
+
+            "Scan Date": datetime.now().strftime(
+                "%Y-%m-%d %H:%M:%S"
+            ),
+
+            "Stock": stock,
+
+            "Entry Price": entry,
+
+            "Stop Loss": stop,
+
+            "Target 1": target1,
+
+            "Target 2": target2,
+
+            "Smart Score": int(
+                row["Smart Score"]
+            ),
+
+            "Signal": str(
+                row["Signal"]
+            ),
+
+            "Highest Price": entry,
+
+            "Lowest Price": entry,
+
+            "Trade Status": "ACTIVE",
+
+            "Exit Price": np.nan,
+
+            "Actual Return %": np.nan,
+
+            "Exit Date": None
+
+        }
+
+        trades = pd.concat(
+            [
+                trades,
+                pd.DataFrame([new_trade])
+            ],
             ignore_index=True
         )
 
-    history.to_csv(
-        HISTORY_FILE,
-        index=False
-    )
+        save_trade_history(trades)
 
-
-# ==========================================
-# IPO RADAR
-# ==========================================
-
-def load_ipo_watchlist():
-
-    columns = [
-        "Symbol",
-        "Issue Price",
-        "Listing Date"
-    ]
-
-    if os.path.exists(IPO_FILE):
-
-        try:
-
-            df = pd.read_csv(IPO_FILE)
-
-            for col in columns:
-
-                if col not in df.columns:
-                    df[col] = None
-
-            return df[columns]
-
-        except Exception:
-            pass
-
-    return pd.DataFrame(columns=columns)
-
-
-def save_ipo_watchlist(df):
-
-    df.to_csv(
-        IPO_FILE,
-        index=False
-    )
-
-
-# ==========================================
-# INTRADAY VWAP
-# ==========================================
-
-def calculate_vwap(data):
-
-    if data is None or data.empty:
-        return None
-
-    try:
-
-        df = data.copy()
-
-        if "Volume" not in df.columns:
-            return None
-
-        typical_price = (
-            df["High"] +
-            df["Low"] +
-            df["Close"]
-        ) / 3
-
-        volume = df["Volume"].fillna(0)
-
-        total_volume = volume.sum()
-
-        if total_volume <= 0:
-            return None
-
-        vwap = (
-            typical_price * volume
-        ).sum() / total_volume
-
-        return float(vwap)
-
-    except Exception:
-        return None
-
-
-# ==========================================
-# MARKET TREND
-# ==========================================
-
-@st.cache_data(ttl=60)
-def get_market_trend():
-
-    try:
-
-        data = yf.download(
-            "^NSEI",
-            period="5d",
-            interval="5m",
-            progress=False,
-            threads=False
-        )
-
-        if data is None or data.empty:
-            return "DATA UNAVAILABLE"
-
-        if isinstance(data.columns, pd.MultiIndex):
-
-            data.columns = data.columns.get_level_values(0)
-
-        close = data["Close"].dropna()
-
-        if len(close) < 2:
-            return "DATA UNAVAILABLE"
-
-        current = float(close.iloc[-1])
-
-        previous = float(close.iloc[-2])
-
-        if current > previous:
-            return "POSITIVE"
-
-        elif current < previous:
-            return "NEGATIVE"
-
-        return "SIDEWAYS"
-
-    except Exception:
-
-        return "DATA UNAVAILABLE"
-
-
-# ==========================================
-# IPO ANALYSIS
-# ==========================================
-
-def analyse_ipo(symbol, issue_price, listing_date):
-
-    try:
-
-        ticker = symbol.strip().upper()
-
-        if not ticker.endswith(".NS"):
-            ticker += ".NS"
-
-        # DAILY DATA
-
-        daily = yf.download(
-            ticker,
-            period="3mo",
-            interval="1d",
-            auto_adjust=False,
-            progress=False,
-            threads=False
-        )
-
-        if daily is None or daily.empty:
-
-            return {
-                "IPO": symbol,
-                "Signal": "DATA UNAVAILABLE"
-            }
-
-        if isinstance(daily.columns, pd.MultiIndex):
-
-            daily.columns = daily.columns.get_level_values(0)
-
-        daily = daily.dropna(
-            subset=["Close", "High", "Low"]
-        )
-
-        if daily.empty:
-            return None
-
-        close = daily["Close"].astype(float)
-
-        listing_day = pd.to_datetime(
-            listing_date
-        ).date()
-
-        available_dates = pd.to_datetime(
-            daily.index
-        ).date
-
-        listing_rows = daily[
-            np.array(available_dates) >= listing_day
-        ]
-
-        if listing_rows.empty:
-
-            return {
-                "IPO": symbol,
-                "Signal": "LISTING DATA WAIT"
-            }
-
-        day1_close = float(
-            listing_rows["Close"].iloc[0]
-        )
-
-        day2_close = (
-            float(listing_rows["Close"].iloc[1])
-            if len(listing_rows) >= 2
-            else None
-        )
-
-        day1_change = (
-            (day1_close - issue_price)
-            / issue_price * 100
-        )
-
-        day2_change = (
-            (
-                day2_close - day1_close
-            ) / day1_close * 100
-            if day2_close is not None
-            else None
-        )
-
-        # ==================================
-        # INTRADAY DATA
-        # ==================================
-
-        intraday = yf.download(
-            ticker,
-            period="5d",
-            interval="5m",
-            auto_adjust=False,
-            progress=False,
-            threads=False
-        )
-
-        if intraday is None or intraday.empty:
-
-            return {
-                "IPO": symbol,
-                "Signal": "INTRADAY DATA UNAVAILABLE"
-            }
-
-        if isinstance(intraday.columns, pd.MultiIndex):
-
-            intraday.columns = intraday.columns.get_level_values(0)
-
-        intraday = intraday.dropna(
-            subset=["Close", "High", "Low"]
-        )
-
-        if intraday.empty:
-            return None
-
-        # ==================================
-        # LATEST DATA STATUS
-        # ==================================
-
-        latest_time = pd.Timestamp(
-            intraday.index[-1]
-        )
-
-        now = pd.Timestamp.now(
-            tz=latest_time.tz
-        ) if latest_time.tz is not None else pd.Timestamp.now()
-
-        age_minutes = (
-            now - latest_time
-        ).total_seconds() / 60
-
-        if age_minutes > 90:
-
-            data_status = "DELAYED DATA"
-
-        else:
-
-            data_status = "INTRADAY DATA"
-
-        # ==================================
-        # LATEST TRADING SESSION
-        # ==================================
-
-        latest_session_date = latest_time.date()
-
-        session_mask = (
-            pd.to_datetime(intraday.index).date
-            == latest_session_date
-        )
-
-        session_data = intraday.loc[
-            session_mask
-        ].copy()
-
-        if session_data.empty:
-            return None
-
-        intraday_close = (
-            intraday["Close"].astype(float)
-        )
-
-        session_close = (
-            session_data["Close"].astype(float)
-        )
-
-        session_volume = (
-            session_data["Volume"].fillna(0).astype(float)
-        )
-
-        current_price = float(
-            session_close.iloc[-1]
-        )
-
-        # ==================================
-        # SESSION VWAP
-        # ==================================
-
-        vwap = calculate_vwap(
-            session_data
-        )
-
-        # ==================================
-        # VOLUME ANALYSIS
-        # ==================================
-
-        avg_volume = float(
-            session_volume.mean()
-        )
-
-        recent_volume = float(
-            session_volume.tail(5).mean()
-        )
-
-        volume_ratio = (
-            recent_volume / avg_volume
-            if avg_volume > 0
-            else 0
-        )
-
-        # ==================================
-        # RSI
-        # ==================================
-
-        rsi_series = calculate_rsi(
-            intraday_close
-        )
-
-        rsi = (
-            float(rsi_series.iloc[-1])
-            if not pd.isna(rsi_series.iloc[-1])
-            else 50
-        )
-
-        # ==================================
-        # EMA
-        # ==================================
-
-        ema9 = float(
-            intraday_close.ewm(
-                span=9,
-                adjust=False
-            ).mean().iloc[-1]
-        )
-
-        ema21 = float(
-            intraday_close.ewm(
-                span=21,
-                adjust=False
-            ).mean().iloc[-1]
-        )
-
-        # ==================================
-        # PRICE MOMENTUM
-        # ==================================
-
-        momentum = (
-            (
-                intraday_close.iloc[-1]
-                - intraday_close.iloc[-6]
-            )
-            / intraday_close.iloc[-6]
-        ) * 100 if len(intraday_close) >= 6 else 0
-
-        # ==================================
-        # MARKET TREND
-        # ==================================
-
-        market_trend = get_market_trend()
-
-        # ==================================
-        # SCORE
-        # ==================================
-
-        score = 0
-
-        # VWAP
-
-        if vwap is not None:
-
-            if current_price > vwap:
-                score += 20
-
-            elif current_price >= vwap * 0.995:
-                score += 10
-
-        # EMA
-
-        if current_price > ema9:
-            score += 10
-
-        if ema9 > ema21:
-            score += 10
-
-        # VOLUME
-
-        if volume_ratio >= 2:
-            score += 15
-
-        elif volume_ratio >= 1.5:
-            score += 12
-
-        elif volume_ratio >= 1.2:
-            score += 8
-
-        # RSI
-
-        if 55 <= rsi <= 70:
-            score += 15
-
-        elif 50 <= rsi < 55:
-            score += 10
-
-        elif 45 <= rsi < 50:
-            score += 5
-
-        # MOMENTUM
-
-        if momentum >= 2:
-            score += 15
-
-        elif momentum >= 1:
-            score += 10
-
-        elif momentum > 0:
-            score += 5
-
-        # MARKET
-
-        if market_trend == "POSITIVE":
-            score += 5
-
-        # ==================================
-        # DAY 2 STRENGTH
-        # ==================================
-
-        # Day 1 breakout is NOT mandatory.
-        # Day 2 positive performance gives bonus points only.
-
-        if day2_change is not None:
-
-            if day2_change > 2:
-                score += 10
-
-            elif day2_change > 0:
-                score += 5
-
-        # ==================================
-        # ENTRY / STOP / TARGET
-        # ==================================
-
-        entry = current_price
-
-        recent_low = float(
-            session_data["Low"].tail(12).min()
-        )
-
-        stop = min(
-            recent_low,
-            current_price * 0.97
-        )
-
-        risk = current_price - stop
-
-        if risk > 0:
-
-            target1 = current_price + risk * 2
-
-            target2 = current_price + risk * 3
-
-        else:
-
-            target1 = np.nan
-
-            target2 = np.nan
-
-        # ==================================
-        # SIGNAL
-        # ==================================
-
-        if data_status == "DELAYED DATA":
-
-            signal = "WAIT - DELAYED DATA"
-
-        elif score >= 80:
-
-            signal = "STRONG BUY WATCH"
-
-        elif score >= 70:
-
-            signal = "BUY WATCH"
-
-        elif score >= 55:
-
-            signal = "WAIT"
-
-        else:
-
-            signal = "AVOID"
-
-        # ==================================
-        # SHORT TERM
-        # ==================================
-
-        if score >= 80 and momentum > 0:
-
-            short_term = "STRONG"
-
-        elif score >= 65:
-
-            short_term = "MODERATE"
-
-        else:
-
-            short_term = "WEAK"
-
-        # ==================================
-        # SWING
-        # ==================================
-
-        if (
-            score >= 80
-            and day2_change is not None
-            and day2_change > 0
-        ):
-
-            swing = "STRONG"
-
-        elif score >= 65:
-
-            swing = "WATCH"
-
-        else:
-
-            swing = "WEAK"
-
-        return {
-
-            "IPO": symbol,
-
-            "Issue Price": round(issue_price, 2),
-
-            "Listing Date": str(listing_date),
-
-            "Current Price": round(current_price, 2),
-
-            "Listing Change %": round(day1_change, 2),
-
-            "Day 2 Change %": (
-                round(day2_change, 2)
-                if day2_change is not None
-                else None
-            ),
-
-            "VWAP": (
-                round(vwap, 2)
-                if vwap is not None
-                else None
-            ),
-
-            "Volume Ratio": round(volume_ratio, 2),
-
-            "RSI": round(rsi, 2),
-
-            "Momentum %": round(momentum, 2),
-
-            "Market": market_trend,
-
-            "Entry": round(entry, 2),
-
-            "Stop Loss": round(stop, 2),
-
-            "Target 1": round(target1, 2),
-
-            "Target 2": round(target2, 2),
-
-            "Score": score,
-
-            "Short Term": short_term,
-
-            "Swing": swing,
-
-            "Signal": signal,
-
-            "Data Status": data_status
-
-        }
+        return True
 
     except Exception as e:
 
+        st.error(
+            f"Trade creation error: {stock}: {e}"
+        )
+
+        return False
+
+    finally:
+
+        os.close(lock_fd)
+
+        try:
+
+            os.remove(TRADE_LOCK_FILE)
+
+        except OSError:
+
+            pass
+
+
+# ============================================================
+# MASTER BUY REGISTRATION
+# ============================================================
+
+def master_register_buy_signals(df):
+
+    if df is None or df.empty:
+
+        return 0
+
+    buy_df = df[
+        df["Signal"].isin([
+            "BUY",
+            "BUY + BREAKOUT"
+        ])
+    ]
+
+    created = 0
+
+    for _, row in buy_df.iterrows():
+
+        if master_create_new_trade(row):
+
+            created += 1
+
+    return created
+
+
+# ============================================================
+# MASTER ACTIVE TRADE REPORT
+# ============================================================
+
+def master_active_trade_report():
+
+    trades = load_trade_history()
+
+    if trades.empty:
+
+        return pd.DataFrame()
+
+    return trades[
+        trades["Trade Status"] == "ACTIVE"
+    ].copy()
+
+
+# ============================================================
+# MASTER COMPLETED TRADE REPORT
+# ============================================================
+
+def master_completed_trade_report():
+
+    trades = load_trade_history()
+
+    if trades.empty:
+
+        return pd.DataFrame()
+
+    return trades[
+        trades["Trade Status"].isin([
+            "TARGET 1 HIT",
+            "TARGET 2 HIT",
+            "STOP LOSS HIT"
+        ])
+    ].copy()
+
+
+# ============================================================
+# MASTER DUPLICATE AUDIT
+# ============================================================
+
+def master_duplicate_audit():
+
+    trades = load_trade_history()
+
+    if trades.empty:
+
+        return pd.DataFrame()
+
+    active = trades[
+        trades["Trade Status"] == "ACTIVE"
+    ].copy()
+
+    if active.empty:
+
+        return pd.DataFrame()
+
+    active["Normalized Stock"] = (
+        active["Stock"]
+        .apply(normalize_stock_symbol)
+    )
+
+    duplicates = active[
+        active.duplicated(
+            subset=["Normalized Stock"],
+            keep=False
+        )
+    ]
+
+    return duplicates
+
+
+# ============================================================
+# MASTER TRADE STATISTICS
+# ============================================================
+
+def master_trade_statistics():
+
+    trades = load_trade_history()
+
+    if trades.empty:
+
         return {
-            "IPO": symbol,
-            "Signal": "ANALYSIS ERROR",
-            "Error": str(e)
+
+            "Total Trades": 0,
+            "Active Trades": 0,
+            "Completed Trades": 0,
+            "Duplicate Active Stocks": 0
+
         }
 
+    active = trades[
+        trades["Trade Status"] == "ACTIVE"
+    ]
 
-# ==========================================
-# TABS
-# ==========================================
+    completed = master_completed_trade_report()
 
-tab_original, tab_sweep, tab_ipo = st.tabs([
-    "📊 Original V8.2 Scanner",
-    "🪤 Liquidity Sweep (Top 10)",
-    "🚀 IPO RADAR"
-])
+    duplicates = master_duplicate_audit()
+
+    return {
+
+        "Total Trades": len(trades),
+
+        "Active Trades": len(active),
+
+        "Completed Trades": len(completed),
+
+        "Duplicate Active Stocks": (
+            duplicates["Normalized Stock"].nunique()
+            if not duplicates.empty else 0
+        )
+
+    }
 
 
-# ==========================================
-# ORIGINAL SCANNER TAB
-# ==========================================
+# ============================================================
+# MASTER PROTECTION STATUS
+# ============================================================
 
-with tab_original:
+def master_protection_status():
 
-    if st.button(
-        "SCAN FULL NIFTY 500",
-        type="primary",
-        use_container_width=True
-    ):
+    statistics = master_trade_statistics()
 
-        try:
+    if statistics["Duplicate Active Stocks"] == 0:
 
-            with st.spinner(
-                "Scanning NIFTY 500..."
-            ):
+        return "MASTER PROTECTION ACTIVE"
 
-                (
-                    df,
-                    missing,
-                    total,
-                    retry_count,
-                    raw_data_map
-                ) = scan_market()
+    return "WARNING - DUPLICATE ACTIVE TRADES FOUND"
 
-            st.session_state["scanner_data"] = df
 
-            st.session_state["missing_data"] = missing
+# ============================================================
+# PART 12 COMPLETED
+# ============================================================
+# ============================================================
+# ANAND STOCK SCANNER PRO V8.3
+# PART 8 - ADVANCED SWING PERFORMANCE DASHBOARD
+# ============================================================
 
-            st.session_state["universe_total"] = total
 
-            st.session_state["retry_count"] = retry_count
+# ============================================================
+# PART 8 CONFIGURATION
+# ============================================================
 
-            st.session_state["raw_data_map"] = raw_data_map
+P8_DASHBOARD_TITLE = (
+    "ADVANCED SWING STRATEGY PERFORMANCE"
+)
 
-            save_history(df)
 
-            st.success(
-                "Scan completed successfully!"
+# ============================================================
+# SAFE NUMERIC CONVERSION
+# ============================================================
+
+def p8_safe_number(value):
+
+    try:
+
+        number = float(value)
+
+        if np.isfinite(number):
+            return number
+
+        return 0.0
+
+    except Exception:
+
+        return 0.0
+
+
+# ============================================================
+# LOAD DASHBOARD DATA
+# ============================================================
+
+def p8_load_dashboard_data():
+
+    trades = load_trade_history()
+
+    if trades.empty:
+        return pd.DataFrame()
+
+    trades = trades.copy()
+
+    numeric_columns = [
+
+        "Entry Price",
+        "Stop Loss",
+        "Target 1",
+        "Target 2",
+        "Smart Score",
+        "Actual Return %",
+        "Highest Price",
+        "Lowest Price"
+
+    ]
+
+    for col in numeric_columns:
+
+        if col in trades.columns:
+
+            trades[col] = pd.to_numeric(
+                trades[col],
+                errors="coerce"
             )
 
-        except Exception as e:
+    trades["Stock"] = (
+        trades["Stock"]
+        .astype(str)
+        .str.upper()
+        .str.strip()
+    )
 
-            st.error(str(e))
+    trades["Trade Status"] = (
+        trades["Trade Status"]
+        .astype(str)
+        .str.upper()
+        .str.strip()
+    )
 
-    if "scanner_data" in st.session_state:
+    return trades
 
-        df = st.session_state["scanner_data"]
 
-        missing = st.session_state["missing_data"]
+# ============================================================
+# DASHBOARD SUMMARY
+# ============================================================
 
-        total = st.session_state["universe_total"]
+def p8_calculate_dashboard_summary():
 
-        retry_count = st.session_state["retry_count"]
+    trades = p8_load_dashboard_data()
 
-        if not df.empty:
+    if trades.empty:
 
-            buy = df[
-                df["Signal"].isin([
-                    "BUY",
-                    "BUY + BREAKOUT"
-                ])
-            ]
+        return {
 
-            breakout = df[
-                df["Signal"].isin([
-                    "BREAKOUT",
-                    "BUY + BREAKOUT"
-                ])
-            ]
+            "Total Trades": 0,
+            "Completed Trades": 0,
+            "Winning Trades": 0,
+            "Losing Trades": 0,
+            "Active Trades": 0,
+            "Ambiguous Trades": 0,
+            "Success Rate %": 0,
+            "Average Return %": 0,
+            "Total Return %": 0
 
-            watch = df[
-                df["Signal"] == "WATCH"
-            ]
+        }
 
-            exits = df[
-                df["Signal"] == "EXIT"
-            ]
+    completed = trades[
+        trades["Trade Status"].isin([
+            "TARGET 1 HIT",
+            "TARGET 2 HIT",
+            "STOP LOSS HIT"
+        ])
+    ]
 
-            avoid = df[
-                df["Signal"] == "AVOID"
-            ]
+    winning = completed[
+        completed["Trade Status"].isin([
+            "TARGET 1 HIT",
+            "TARGET 2 HIT"
+        ])
+    ]
 
-            top10 = (
-                df.sort_values(
-                    ["Smart Score", "Volume Ratio"],
-                    ascending=[False, False]
-                )
-                .head(10)
-                .reset_index(drop=True)
-            )
+    losing = completed[
+        completed["Trade Status"] == "STOP LOSS HIT"
+    ]
 
-            st.subheader("MARKET SUMMARY")
+    active = trades[
+        trades["Trade Status"] == "ACTIVE"
+    ]
 
-            a, b, c, d = st.columns(4)
+    ambiguous = trades[
+        trades["Trade Status"] == "AMBIGUOUS"
+    ]
 
-            a.metric("BUY", len(buy))
+    returns = pd.to_numeric(
+        completed["Actual Return %"],
+        errors="coerce"
+    ).dropna()
 
-            b.metric("BREAKOUT", len(breakout))
+    success_rate = (
 
-            c.metric("WATCH", len(watch))
+        len(winning) / len(completed) * 100
 
-            d.metric("EXIT", len(exits))
+        if len(completed) > 0
 
-            st.subheader("SCAN STATUS")
+        else 0
 
-            x, y, z, w = st.columns(4)
+    )
 
-            x.metric("UNIVERSE", total)
+    average_return = (
 
-            y.metric("ANALYSED", len(df))
+        returns.mean()
 
-            z.metric("MISSING", len(missing))
+        if not returns.empty
 
-            w.metric("RETRY SUCCESS", retry_count)
+        else 0
 
-            st.subheader(
-                "🏆 TOP 10 SMART RANKING"
-            )
+    )
 
-            st.dataframe(
-                top10,
-                use_container_width=True,
-                hide_index=True
-            )
+    total_return = (
 
-            st.subheader("🟢 BUY STOCKS")
+        returns.sum()
 
-            st.dataframe(
-                buy,
-                use_container_width=True,
-                hide_index=True
-            )
+        if not returns.empty
 
-            st.subheader("🔵 BREAKOUT STOCKS")
+        else 0
 
-            st.dataframe(
-                breakout,
-                use_container_width=True,
-                hide_index=True
-            )
+    )
 
-            st.subheader("🔴 50 EMA EXIT ALERT")
+    return {
 
-            st.dataframe(
-                exits,
-                use_container_width=True,
-                hide_index=True
-            )
+        "Total Trades": len(trades),
 
-            st.subheader("🟡 WATCH STOCKS")
+        "Completed Trades": len(completed),
 
-            st.dataframe(
-                watch,
-                use_container_width=True,
-                hide_index=True
-            )
+        "Winning Trades": len(winning),
 
-            st.subheader("⚪ AVOID STOCKS")
+        "Losing Trades": len(losing),
 
-            st.dataframe(
-                avoid,
-                use_container_width=True,
-                hide_index=True
-            )
+        "Active Trades": len(active),
 
-            st.subheader("MISSING STOCKS")
+        "Ambiguous Trades": len(ambiguous),
 
-            st.dataframe(
-                missing,
-                use_container_width=True,
-                hide_index=True
-            )
+        "Success Rate %": round(
+            success_rate, 2
+        ),
 
-            st.download_button(
-                "DOWNLOAD FULL REPORT",
-                df.to_csv(
-                    index=False
-                ).encode("utf-8-sig"),
-                "ANAND_V82_FULL.csv",
-                "text/csv"
-            )
+        "Average Return %": round(
+            average_return, 2
+        ),
 
-            st.download_button(
-                "DOWNLOAD TOP 10",
-                top10.to_csv(
-                    index=False
-                ).encode("utf-8-sig"),
-                "ANAND_V82_TOP10.csv",
-                "text/csv"
-            )
+        "Total Return %": round(
+            total_return, 2
+        )
 
-            st.download_button(
-                "DOWNLOAD MISSING",
-                missing.to_csv(
-                    index=False
-                ).encode("utf-8-sig"),
-                "ANAND_V82_MISSING.csv",
-                "text/csv"
-            )
+    }
 
-        else:
 
-            st.error("No valid stock data found.")
+# ============================================================
+# MONTHLY PERFORMANCE
+# ============================================================
+
+def p8_monthly_performance():
+
+    trades = p8_load_dashboard_data()
+
+    if trades.empty:
+        return pd.DataFrame()
+
+    completed = trades[
+        trades["Trade Status"].isin([
+            "TARGET 1 HIT",
+            "TARGET 2 HIT",
+            "STOP LOSS HIT"
+        ])
+    ].copy()
+
+    if completed.empty:
+        return pd.DataFrame()
+
+    completed["Exit Date"] = pd.to_datetime(
+        completed["Exit Date"],
+        errors="coerce"
+    )
+
+    completed = completed.dropna(
+        subset=["Exit Date"]
+    )
+
+    if completed.empty:
+        return pd.DataFrame()
+
+    completed["Month"] = (
+        completed["Exit Date"]
+        .dt.to_period("M")
+        .astype(str)
+    )
+
+    completed["Is Winner"] = (
+        completed["Trade Status"].isin([
+            "TARGET 1 HIT",
+            "TARGET 2 HIT"
+        ])
+    )
+
+    monthly = completed.groupby(
+        "Month"
+    ).agg(
+
+        Total_Trades=(
+            "Trade ID",
+            "count"
+        ),
+
+        Average_Return=(
+            "Actual Return %",
+            "mean"
+        ),
+
+        Total_Return=(
+            "Actual Return %",
+            "sum"
+        ),
+
+        Winning_Trades=(
+            "Is Winner",
+            "sum"
+        )
+
+    ).reset_index()
+
+    monthly["Success Rate %"] = (
+
+        monthly["Winning_Trades"]
+        / monthly["Total_Trades"]
+        * 100
+
+    )
+
+    monthly.rename(
+
+        columns={
+
+            "Total_Trades": "Completed Trades",
+
+            "Average_Return": "Average Return %",
+
+            "Total_Return": "Total Return %",
+
+            "Winning_Trades": "Winning Trades"
+
+        },
+
+        inplace=True
+
+    )
+
+    return monthly.round(2)
+
+
+# ============================================================
+# TOP PERFORMING STOCKS
+# ============================================================
+
+def p8_top_performing_stocks():
+
+    result = calculate_stock_wise_performance()
+
+    if result.empty:
+        return pd.DataFrame()
+
+    return result.sort_values(
+
+        [
+            "Success Rate %",
+            "Average Return %"
+        ],
+
+        ascending=[
+            False,
+            False
+        ]
+
+    ).head(10).reset_index(drop=True)
+
+
+# ============================================================
+# LOW PERFORMING STOCKS
+# ============================================================
+
+def p8_low_performing_stocks():
+
+    result = calculate_stock_wise_performance()
+
+    if result.empty:
+        return pd.DataFrame()
+
+    return result.sort_values(
+
+        "Average Return %",
+
+        ascending=True
+
+    ).head(10).reset_index(drop=True)
+
+
+# ============================================================
+# FLUOROCHEM BENCHMARK SUMMARY
+# ============================================================
+
+def p8_benchmark_summary():
+
+    result = (
+        calculate_fluorochem_benchmark_performance()
+    )
+
+    if result.empty:
+        return pd.DataFrame()
+
+    return result.copy()
+
+
+# ============================================================
+# PERFORMANCE DASHBOARD
+# ============================================================
+
+def p8_render_performance_dashboard():
 
     st.divider()
 
-    st.subheader("📅 DAILY SCAN HISTORY")
+    st.title(
+        "📊 PART 8 - SWING PERFORMANCE DASHBOARD"
+    )
 
-    if os.path.exists(HISTORY_FILE):
+    st.caption(
+        "ORIGINAL V8.3 STRATEGY PERFORMANCE VALIDATION"
+    )
 
-        try:
+    summary = p8_calculate_dashboard_summary()
 
-            history = pd.read_csv(HISTORY_FILE)
-
-            st.dataframe(
-                history.tail(100),
-                use_container_width=True,
-                hide_index=True
-            )
-
-            st.download_button(
-                "DOWNLOAD HISTORY",
-                history.to_csv(
-                    index=False
-                ).encode("utf-8-sig"),
-                "ANAND_SCAN_HISTORY.csv",
-                "text/csv"
-            )
-
-        except Exception:
-
-            st.warning(
-                "History file could not be read."
-            )
-
-    else:
-
-        st.info(
-            "Scan history will appear after the first scan."
-        )
-
-
-# ==========================================
-# LIQUIDITY SWEEP TAB
-# ==========================================
-
-with tab_sweep:
+    # ========================================================
+    # MAIN METRICS
+    # ========================================================
 
     st.subheader(
-        "🪤 LIQUIDITY SWEEP / BEAR TRAP — TOP 10"
+        "📈 Overall Strategy Performance"
     )
 
-    st.caption(
-        "52W High ની નજીક failed breakout / pullback પછી reclaim થતા સ્ટોક્સ."
+    c1, c2, c3, c4 = st.columns(4)
+
+    c1.metric(
+        "Total Trades",
+        summary["Total Trades"]
     )
 
-    c1, c2 = st.columns(2)
-
-    lookback_high = c1.slider(
-        "Swing High Lookback (days)",
-        10,
-        60,
-        20,
-        5
+    c2.metric(
+        "Completed Trades",
+        summary["Completed Trades"]
     )
 
-    near_52w_pct = c2.slider(
-        "52W High Proximity (%)",
-        1,
-        20,
-        5,
-        1
-    ) / 100.0
-
-    raw_map = st.session_state.get(
-        "raw_data_map",
-        {}
+    c3.metric(
+        "Winning Trades",
+        summary["Winning Trades"]
     )
 
-    if not raw_map:
+    c4.metric(
+        "Losing Trades",
+        summary["Losing Trades"]
+    )
 
-        st.info(
-            "પહેલા Original Scannerમાં Scan ચલાવો."
+    c5, c6, c7, c8 = st.columns(4)
+
+    c5.metric(
+        "Success Rate",
+        f'{summary["Success Rate %"]}%'
+    )
+
+    c6.metric(
+        "Average Return",
+        f'{summary["Average Return %"]}%'
+    )
+
+    c7.metric(
+        "Active Trades",
+        summary["Active Trades"]
+    )
+
+    c8.metric(
+        "Ambiguous Trades",
+        summary["Ambiguous Trades"]
+    )
+
+    st.metric(
+        "Total Return %",
+        f'{summary["Total Return %"]}%'
+    )
+
+    st.info(
+        "Success Rate is calculated only from completed "
+        "and decisive trades. Active and ambiguous trades "
+        "are excluded."
+    )
+
+    # ========================================================
+    # TABS
+    # ========================================================
+
+    tab1, tab2, tab3, tab4, tab5 = st.tabs([
+
+        "🏆 Stock Performance",
+
+        "🎯 Score Analysis",
+
+        "🥇 FLUOROCHEM Benchmark",
+
+        "📅 Monthly Performance",
+
+        "📋 Trade History"
+
+    ])
+
+    # ========================================================
+    # TAB 1 - STOCK PERFORMANCE
+    # ========================================================
+
+    with tab1:
+
+        st.subheader(
+            "Top 10 Performing Stocks"
         )
 
-    else:
+        top_stocks = p8_top_performing_stocks()
 
-        sweep_rows = []
-
-        for sym, sym_df in raw_map.items():
-
-            row = analyse_liquidity_sweep(
-                sym,
-                sym_df,
-                lookback_high=lookback_high,
-                near_52w_pct=near_52w_pct
-            )
-
-            if row:
-
-                sweep_rows.append(row)
-
-        if sweep_rows:
-
-            sweep_df = (
-                pd.DataFrame(sweep_rows)
-                .sort_values(
-                    [
-                        "Sweep Score",
-                        "Volume Ratio"
-                    ],
-                    ascending=[False, False]
-                )
-                .head(10)
-                .reset_index(drop=True)
-            )
+        if not top_stocks.empty:
 
             st.dataframe(
-                sweep_df,
+                top_stocks,
                 use_container_width=True,
                 hide_index=True
-            )
-
-            st.download_button(
-                "DOWNLOAD TOP 10 LIQUIDITY SWEEP",
-                sweep_df.to_csv(
-                    index=False
-                ).encode("utf-8-sig"),
-                "ANAND_V82_LIQUIDITY_SWEEP_TOP10.csv",
-                "text/csv"
             )
 
         else:
 
             st.warning(
-                "હાલના filters મુજબ કોઈ Liquidity Sweep candidate મળ્યો નથી."
+                "Completed trade data not available."
             )
 
-
-# ==========================================
-# IPO RADAR TAB
-# ==========================================
-
-with tab_ipo:
-
-    st.title("🚀 IPO RADAR")
-
-    st.info(
-        "NEW LISTED IPO | LIVE MOMENTUM | "
-        "VWAP | VOLUME | BREAKOUT"
-    )
-
-    st.caption(
-        "IPOની વિગતો ઉમેરો અને Listing પછીના "
-        "Price Actionનું વિશ્લેષણ કરો."
-    )
-
-    # ======================================
-    # ADD IPO
-    # ======================================
-
-    st.subheader("➕ ADD NEW LISTED IPO")
-
-    with st.form("add_ipo_form"):
-
-        col1, col2, col3 = st.columns(3)
-
-        ipo_symbol = col1.text_input(
-            "NSE Symbol",
-            placeholder="Example: ABC"
+        st.subheader(
+            "Lowest Performing Stocks"
         )
 
-        ipo_issue_price = col2.number_input(
-            "Issue Price",
-            min_value=0.01,
-            value=100.0,
-            step=1.0
+        low_stocks = p8_low_performing_stocks()
+
+        if not low_stocks.empty:
+
+            st.dataframe(
+                low_stocks,
+                use_container_width=True,
+                hide_index=True
+            )
+
+    # ========================================================
+    # TAB 2 - SMART SCORE ANALYSIS
+    # ========================================================
+
+    with tab2:
+
+        st.subheader(
+            "Smart Score vs Success Rate"
         )
 
-        ipo_listing_date = col3.date_input(
-            "Listing Date",
-            value=date.today()
+        score_data = (
+            calculate_score_wise_performance()
         )
 
-        add_ipo = st.form_submit_button(
-            "ADD IPO",
-            use_container_width=True
-        )
+        if not score_data.empty:
 
-        if add_ipo:
+            st.dataframe(
+                score_data,
+                use_container_width=True,
+                hide_index=True
+            )
 
-            if not ipo_symbol.strip():
+            if (
+                "Score Category" in score_data.columns
+                and "Success Rate %" in score_data.columns
+            ):
 
-                st.error("IPO Symbol જરૂરી છે.")
+                chart_data = score_data.set_index(
+                    "Score Category"
+                )[["Success Rate %"]]
 
-            else:
-
-                watchlist = load_ipo_watchlist()
-
-                new_row = pd.DataFrame([{
-
-                    "Symbol": ipo_symbol.strip().upper(),
-
-                    "Issue Price": ipo_issue_price,
-
-                    "Listing Date": str(ipo_listing_date)
-
-                }])
-
-                watchlist = watchlist[
-                    watchlist["Symbol"].astype(str).str.upper()
-                    != ipo_symbol.strip().upper()
-                ]
-
-                watchlist = pd.concat(
-                    [watchlist, new_row],
-                    ignore_index=True
+                st.bar_chart(
+                    chart_data
                 )
 
-                save_ipo_watchlist(watchlist)
+        else:
+
+            st.warning(
+                "Score performance data not available."
+            )
+
+    # ========================================================
+    # TAB 3 - FLUOROCHEM BENCHMARK
+    # ========================================================
+
+    with tab3:
+
+        st.subheader(
+            "FLUOROCHEM Historical Benchmark"
+        )
+
+        benchmark = p8_benchmark_summary()
+
+        if not benchmark.empty:
+
+            st.dataframe(
+                benchmark,
+                use_container_width=True,
+                hide_index=True
+            )
+
+            fluorochem = benchmark[
+                benchmark["Stock"] == "FLUOROCHEM"
+            ]
+
+            if not fluorochem.empty:
 
                 st.success(
-                    f"{ipo_symbol.upper()} IPO ઉમેરાયો."
+                    "FLUOROCHEM historical benchmark "
+                    "data is available."
                 )
 
-                st.rerun()
+        else:
+
+            st.warning(
+                "FLUOROCHEM completed trade history "
+                "is not available yet."
+            )
+
+    # ========================================================
+    # TAB 4 - MONTHLY PERFORMANCE
+    # ========================================================
+
+    with tab4:
+
+        st.subheader(
+            "Monthly Strategy Performance"
+        )
+
+        monthly = p8_monthly_performance()
+
+        if not monthly.empty:
+
+            st.dataframe(
+                monthly,
+                use_container_width=True,
+                hide_index=True
+            )
+
+            st.bar_chart(
+
+                monthly.set_index(
+                    "Month"
+                )[["Average Return %"]]
+
+            )
+
+        else:
+
+            st.info(
+                "Monthly performance will appear "
+                "after completed trades are recorded."
+            )
+
+    # ========================================================
+    # TAB 5 - TRADE HISTORY
+    # ========================================================
+
+    with tab5:
+
+        st.subheader(
+            "Complete Trade History"
+        )
+
+        trades = p8_load_dashboard_data()
+
+        if not trades.empty:
+
+            st.dataframe(
+                trades,
+                use_container_width=True,
+                hide_index=True
+            )
+
+            st.download_button(
+
+                label="📥 Download Complete Trade History",
+
+                data=trades.to_csv(
+                    index=False
+                ).encode("utf-8-sig"),
+
+                file_name="ANAND_V8_3_TRADE_HISTORY.csv",
+
+                mime="text/csv",
+
+                key="p8_trade_history_download"
+
+            )
+
+        else:
+
+            st.warning(
+                "No trade history available."
+            )
+
+    # ========================================================
+    # COMPLETE PERFORMANCE REPORT
+    # ========================================================
 
     st.divider()
 
-    # ======================================
-    # WATCHLIST
-    # ======================================
+    st.subheader(
+        "📥 Download Performance Report"
+    )
 
-    st.subheader("📋 IPO WATCHLIST")
+    report = p8_load_dashboard_data()
 
-    ipo_list = load_ipo_watchlist()
+    if not report.empty:
 
-    if ipo_list.empty:
+        st.download_button(
 
-        st.warning(
-            "હજુ કોઈ IPO ઉમેરાયેલો નથી. "
-            "ઉપરના ફોર્મમાં IPOની વિગતો ઉમેરો."
+            label="Download Strategy Performance CSV",
+
+            data=report.to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+
+            file_name="ANAND_V8_3_PERFORMANCE_REPORT.csv",
+
+            mime="text/csv",
+
+            key="p8_performance_download"
+
         )
 
-    else:
+    st.success(
+        "PART 8 - PERFORMANCE DASHBOARD LOADED"
+    )
+
+
+# ============================================================
+# RUN PART 8 DASHBOARD
+# ============================================================
+
+p8_render_performance_dashboard()
+
+
+# ============================================================
+# PART 8 COMPLETED
+# ============================================================
+# ============================================================
+# ANAND STOCK SCANNER PRO V8.3
+# PART 9 - ADVANCED STRATEGY VALIDATION DASHBOARD
+# ============================================================
+
+
+# ============================================================
+# VALIDATION DASHBOARD
+# ============================================================
+
+def display_validation_dashboard():
+
+    st.header("📊 ADVANCED STRATEGY VALIDATION")
+
+    st.info(
+        "Original V8.3 BUY Strategy Performance Testing"
+    )
+
+    # --------------------------------------------------------
+    # OVERALL PERFORMANCE
+    # --------------------------------------------------------
+
+    performance = calculate_advanced_success_rate()
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Total Trades",
+        performance["Total Trades"]
+    )
+
+    col2.metric(
+        "Completed Trades",
+        performance["Completed Trades"]
+    )
+
+    col3.metric(
+        "Success Rate",
+        f'{performance["Success Rate %"]}%'
+    )
+
+    col4, col5, col6 = st.columns(3)
+
+    col4.metric(
+        "Winning Trades",
+        performance["Winning Trades"]
+    )
+
+    col5.metric(
+        "Losing Trades",
+        performance["Losing Trades"]
+    )
+
+    col6.metric(
+        "Active Trades",
+        performance["Active Trades"]
+    )
+
+    col7, col8, col9 = st.columns(3)
+
+    col7.metric(
+        "Average Return",
+        f'{performance["Average Return %"]}%'
+    )
+
+    col8.metric(
+        "Total Return",
+        f'{performance["Total Return %"]}%'
+    )
+
+    col9.metric(
+        "Ambiguous Trades",
+        performance["Ambiguous Trades"]
+    )
+
+    st.divider()
+
+    # --------------------------------------------------------
+    # STOCK WISE PERFORMANCE
+    # --------------------------------------------------------
+
+    st.subheader("🏆 STOCK WISE PERFORMANCE")
+
+    stock_performance = (
+        calculate_stock_wise_performance()
+    )
+
+    if not stock_performance.empty:
 
         st.dataframe(
-            ipo_list,
+            stock_performance,
             use_container_width=True,
             hide_index=True
         )
 
-        if st.button(
-            "DELETE ALL IPO WATCHLIST",
-            type="secondary"
-        ):
+    else:
 
-            save_ipo_watchlist(
-                pd.DataFrame(
-                    columns=[
-                        "Symbol",
-                        "Issue Price",
-                        "Listing Date"
-                    ]
-                )
-            )
-
-            st.rerun()
-
-        st.divider()
-
-        # ==================================
-        # SCAN IPO
-        # ==================================
-
-        if st.button(
-            "🚀 SCAN ALL IPOs",
-            type="primary",
-            use_container_width=True
-        ):
-
-            ipo_results = []
-
-            progress = st.progress(0)
-
-            status = st.empty()
-
-            total_ipo = len(ipo_list)
-
-            for index, row in ipo_list.iterrows():
-
-                status.write(
-                    f"Analysing {row['Symbol']}..."
-                )
-
-                result = analyse_ipo(
-                    str(row["Symbol"]),
-                    float(row["Issue Price"]),
-                    str(row["Listing Date"])
-                )
-
-                if result:
-
-                    ipo_results.append(result)
-
-                progress.progress(
-                    (index + 1) / total_ipo
-                )
-
-                time.sleep(0.3)
-
-            progress.empty()
-
-            status.empty()
-
-            result_df = pd.DataFrame(
-                ipo_results
-            )
-
-            st.session_state["ipo_results"] = result_df
-
-            st.success(
-                "IPO Scan Completed!"
-            )
-
-        # ==================================
-        # DISPLAY IPO RESULTS
-        # ==================================
-
-        if "ipo_results" in st.session_state:
-
-            result_df = st.session_state[
-                "ipo_results"
-            ]
-
-            if not result_df.empty:
-
-                st.subheader(
-                    "🏆 IPO MOMENTUM RESULTS"
-                )
-
-                if "Score" in result_df.columns:
-
-                    valid_results = result_df[
-                        result_df["Score"].notna()
-                    ].copy()
-
-                    valid_results = valid_results.sort_values(
-                        "Score",
-                        ascending=False
-                    )
-
-                    st.dataframe(
-                        valid_results,
-                        use_container_width=True,
-                        hide_index=True
-                    )
-
-                else:
-
-                    st.dataframe(
-                        result_df,
-                        use_container_width=True,
-                        hide_index=True
-                    )
-
-                # ==================================
-                # BEST IPO
-                # ==================================
-
-                if "Score" in result_df.columns:
-
-                    candidates = result_df[
-                        result_df["Score"].notna()
-                        & result_df["Signal"].isin([
-                            "STRONG BUY WATCH",
-                            "BUY WATCH"
-                        ])
-                    ]
-
-                    st.divider()
-
-                    st.subheader(
-                        "⭐ TODAY'S BEST IPO CANDIDATES"
-                    )
-
-                    if not candidates.empty:
-
-                        best = candidates.sort_values(
-                            "Score",
-                            ascending=False
-                        ).iloc[0]
-
-                        st.success(
-                            f"BEST CANDIDATE: "
-                            f"{best['IPO']} | "
-                            f"Score: {best['Score']}/100"
-                        )
-
-                        a, b, c, d = st.columns(4)
-
-                        a.metric(
-                            "Current Price",
-                            best["Current Price"]
-                        )
-
-                        b.metric(
-                            "Entry",
-                            best["Entry"]
-                        )
-
-                        c.metric(
-                            "Stop Loss",
-                            best["Stop Loss"]
-                        )
-
-                        d.metric(
-                            "Target 1",
-                            best["Target 1"]
-                        )
-
-                    else:
-
-                        st.warning(
-                            "હાલમાં કોઈ મજબૂત BUY WATCH ઉમેદવાર મળ્યો નથી."
-                        )
-
-                # ==================================
-                # SHORT TERM
-                # ==================================
-
-                st.divider()
-
-                st.subheader(
-                    "⚡ SHORT TERM OPPORTUNITY (5–7 DAYS)"
-                )
-
-                if "Short Term" in result_df.columns:
-
-                    short_df = result_df[
-                        result_df["Short Term"].isin([
-                            "STRONG",
-                            "MODERATE"
-                        ])
-                    ]
-
-                    st.dataframe(
-                        short_df,
-                        use_container_width=True,
-                        hide_index=True
-                    )
-
-                # ==================================
-                # SWING
-                # ==================================
-
-                st.divider()
-
-                st.subheader(
-                    "📈 SWING OPPORTUNITY (15–30 DAYS)"
-                )
-
-                if "Swing" in result_df.columns:
-
-                    swing_df = result_df[
-                        result_df["Swing"].isin([
-                            "STRONG",
-                            "WATCH"
-                        ])
-                    ]
-
-                    st.dataframe(
-                        swing_df,
-                        use_container_width=True,
-                        hide_index=True
-                    )
-
-                # ==================================
-                # DOWNLOAD
-                # ==================================
-
-                st.download_button(
-                    "DOWNLOAD IPO RADAR REPORT",
-                    result_df.to_csv(
-                        index=False
-                    ).encode("utf-8-sig"),
-                    "ANAND_IPO_RADAR.csv",
-                    "text/csv"
-                )
+        st.warning(
+            "Completed trade data is not available."
+        )
 
     st.divider()
 
-    st.warning(
-        "મહત્વપૂર્ણ: yfinanceનું Intraday Data "
-        "વાસ્તવિક સમયનું હોવાની ખાતરી નથી. "
-        "Data Status તપાસ્યા વગર ટ્રેડિંગ નિર્ણય ન લો. "
-        "Delivery Data અહીં ઉપલબ્ધ ન હોવાથી "
-        "તેનો અંદાજ લગાવવામાં આવતો નથી."
+    # --------------------------------------------------------
+    # SMART SCORE PERFORMANCE
+    # --------------------------------------------------------
+
+    st.subheader("🎯 SMART SCORE PERFORMANCE")
+
+    score_performance = (
+        calculate_score_wise_performance()
+    )
+
+    if not score_performance.empty:
+
+        st.dataframe(
+            score_performance,
+            use_container_width=True,
+            hide_index=True
+        )
+
+    else:
+
+        st.warning(
+            "Smart Score performance data is not available."
+        )
+
+    st.divider()
+
+    # --------------------------------------------------------
+    # FLUOROCHEM BENCHMARK
+    # --------------------------------------------------------
+
+    st.subheader(
+        "🥇 FLUOROCHEM BENCHMARK PERFORMANCE"
+    )
+
+    benchmark = (
+        calculate_fluorochem_benchmark_performance()
+    )
+
+    if not benchmark.empty:
+
+        st.dataframe(
+            benchmark,
+            use_container_width=True,
+            hide_index=True
+        )
+
+    else:
+
+        st.info(
+            "FLUOROCHEM completed trade history is not available."
+        )
+
+    st.divider()
+
+    # --------------------------------------------------------
+    # TRADE STATUS SUMMARY
+    # --------------------------------------------------------
+
+    st.subheader("📋 TRADE STATUS SUMMARY")
+
+    status_summary = (
+        calculate_trade_status_summary()
+    )
+
+    if not status_summary.empty:
+
+        st.dataframe(
+            status_summary,
+            use_container_width=True,
+            hide_index=True
+        )
+
+    st.divider()
+
+    # --------------------------------------------------------
+    # DOWNLOAD VALIDATION REPORT
+    # --------------------------------------------------------
+
+    st.subheader("📥 DOWNLOAD VALIDATION REPORT")
+
+    report = download_validation_report()
+
+    st.download_button(
+        label="Download Strategy Validation CSV",
+        data=report,
+        file_name="anand_strategy_validation.csv",
+        mime="text/csv"
     )
 
 
-# ==========================================
-# FOOTER
-# ==========================================
+# ============================================================
+# PART 9 COMPLETED
+# ============================================================
+============================================================
 
-st.caption(
-    "ANAND STOCK SCANNER PRO V8.3 | "
-    "Technical Screening Only | "
-    "IPO RADAR"
+ANAND STOCK SCANNER PRO V8.3
+
+PART 10 - MASTER TRADE MANAGEMENT DASHBOARD
+
+============================================================
+
+============================================================
+
+MASTER TRADE MANAGEMENT DASHBOARD
+
+============================================================
+
+def display_master_trade_dashboard():
+
+st.header("📊 MASTER TRADE MANAGEMENT")
+
+st.info(
+    "V8.3 ORIGINAL BUY STRATEGY | "
+    "ACTIVE TRADE PROTECTION | "
+    "TRADE MONITORING"
 )
+
+# --------------------------------------------------------
+# MASTER STATISTICS
+# --------------------------------------------------------
+
+statistics = master_trade_statistics()
+
+col1, col2, col3, col4 = st.columns(4)
+
+col1.metric(
+    "Total Trades",
+    statistics["Total Trades"]
+)
+
+col2.metric(
+    "Active Trades",
+    statistics["Active Trades"]
+)
+
+col3.metric(
+    "Completed Trades",
+    statistics["Completed Trades"]
+)
+
+col4.metric(
+    "Duplicate Active Stocks",
+    statistics["Duplicate Active Stocks"]
+)
+
+st.divider()
+
+# --------------------------------------------------------
+# MASTER PROTECTION STATUS
+# --------------------------------------------------------
+
+st.subheader("🔒 MASTER DUPLICATE PROTECTION")
+
+protection = master_protection_status()
+
+if protection == "MASTER PROTECTION ACTIVE":
+
+    st.success(protection)
+
+else:
+
+    st.error(protection)
+
+st.divider()
+
+# --------------------------------------------------------
+# ACTIVE TRADE REPORT
+# --------------------------------------------------------
+
+st.subheader("🟢 ACTIVE TRADES")
+
+active_trades = master_active_trade_report()
+
+if not active_trades.empty:
+
+    st.dataframe(
+        active_trades,
+        use_container_width=True,
+        hide_index=True
+    )
+
+    st.download_button(
+        label="📥 Download Active Trades",
+        data=active_trades.to_csv(
+            index=False
+        ).encode("utf-8-sig"),
+        file_name="anand_active_trades.csv",
+        mime="text/csv"
+    )
+
+else:
+
+    st.info("Currently no active trades.")
+
+st.divider()
+
+# --------------------------------------------------------
+# COMPLETED TRADE REPORT
+# --------------------------------------------------------
+
+st.subheader("🏁 COMPLETED TRADES")
+
+completed_trades = master_completed_trade_report()
+
+if not completed_trades.empty:
+
+    st.dataframe(
+        completed_trades,
+        use_container_width=True,
+        hide_index=True
+    )
+
+    st.download_button(
+        label="📥 Download Completed Trades",
+        data=completed_trades.to_csv(
+            index=False
+        ).encode("utf-8-sig"),
+        file_name="anand_completed_trades.csv",
+        mime="text/csv"
+    )
+
+else:
+
+    st.info("No completed trades available.")
+
+st.divider()
+
+# --------------------------------------------------------
+# DUPLICATE TRADE AUDIT
+# --------------------------------------------------------
+
+st.subheader("🔍 DUPLICATE TRADE AUDIT")
+
+duplicate_trades = master_duplicate_audit()
+
+if not duplicate_trades.empty:
+
+    st.error(
+        "Duplicate active trades detected. "
+        "Please review the records."
+    )
+
+    st.dataframe(
+        duplicate_trades,
+        use_container_width=True,
+        hide_index=True
+    )
+
+else:
+
+    st.success(
+        "No duplicate active trades detected."
+    )
+
+st.divider()
+
+# --------------------------------------------------------
+# COMPLETE TRADE DATABASE
+# --------------------------------------------------------
+
+st.subheader("📚 COMPLETE TRADE HISTORY")
+
+all_trades = load_trade_history()
+
+if not all_trades.empty:
+
+    st.dataframe(
+        all_trades,
+        use_container_width=True,
+        hide_index=True
+    )
+
+    st.download_button(
+        label="📥 Download Complete Trade History",
+        data=all_trades.to_csv(
+            index=False
+        ).encode("utf-8-sig"),
+        file_name="anand_complete_trade_history.csv",
+        mime="text/csv"
+    )
+
+else:
+
+    st.info("Trade history is currently empty.")
+
+============================================================
+
+PART 10 COMPLETED
+
+============================================================
+# ============================================================
+# ANAND STOCK SCANNER PRO V8.3
+# PART 11 - ADVANCED HISTORICAL PERFORMANCE DASHBOARD
+# ============================================================
+
+
+# ============================================================
+# DAILY HISTORY DASHBOARD
+# ============================================================
+
+def display_daily_history_dashboard():
+
+    st.header("📅 DAILY SCAN HISTORY")
+
+    st.info(
+        "HISTORICAL SCAN TRACKING | "
+        "TOP 10 HISTORY | "
+        "FLUOROCHEM BENCHMARK"
+    )
+
+    # --------------------------------------------------------
+    # HISTORY SUMMARY
+    # --------------------------------------------------------
+
+    summary = get_history_summary()
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Total Scans",
+        summary["Total Scans"]
+    )
+
+    col2.metric(
+        "Total Records",
+        summary["Total Records"]
+    )
+
+    col3.metric(
+        "Unique Stocks",
+        summary["Unique Stocks"]
+    )
+
+    st.divider()
+
+    # --------------------------------------------------------
+    # COMPLETE DAILY SCAN HISTORY
+    # --------------------------------------------------------
+
+    st.subheader("📚 COMPLETE DAILY SCAN HISTORY")
+
+    history = get_daily_scan_history()
+
+    if not history.empty:
+
+        if "Scan Date" in history.columns:
+
+            history["Scan Date"] = pd.to_datetime(
+                history["Scan Date"],
+                errors="coerce"
+            )
+
+            history = history.sort_values(
+                "Scan Date",
+                ascending=False
+            )
+
+        st.dataframe(
+            history,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.download_button(
+            label="📥 Download Daily Scan History",
+            data=download_daily_history(),
+            file_name="anand_daily_scan_history.csv",
+            mime="text/csv"
+        )
+
+    else:
+
+        st.info(
+            "Daily scan history is not available yet."
+        )
+
+    st.divider()
+
+    # --------------------------------------------------------
+    # TOP 10 HISTORICAL PERFORMANCE
+    # --------------------------------------------------------
+
+    st.subheader("🏆 HISTORICAL TOP 10")
+
+    top10_history = get_top10_scan_history()
+
+    if not top10_history.empty:
+
+        st.dataframe(
+            top10_history,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.download_button(
+            label="📥 Download Top 10 History",
+            data=download_top10_history(),
+            file_name="anand_top10_history.csv",
+            mime="text/csv"
+        )
+
+    else:
+
+        st.info(
+            "Top 10 historical records are not available."
+        )
+
+    st.divider()
+
+    # --------------------------------------------------------
+    # STOCK WISE HISTORICAL SEARCH
+    # --------------------------------------------------------
+
+    st.subheader("🔎 STOCK WISE HISTORICAL SEARCH")
+
+    stock_list = []
+
+    if not history.empty and "Stock" in history.columns:
+
+        stock_list = sorted(
+            history["Stock"]
+            .dropna()
+            .astype(str)
+            .unique()
+            .tolist()
+        )
+
+    if stock_list:
+
+        selected_stock = st.selectbox(
+            "Select Stock",
+            stock_list,
+            key="part11_stock_search"
+        )
+
+        stock_history = get_stock_history(
+            selected_stock
+        )
+
+        if not stock_history.empty:
+
+            st.dataframe(
+                stock_history,
+                use_container_width=True,
+                hide_index=True
+            )
+
+        else:
+
+            st.info(
+                "No historical records for this stock."
+            )
+
+    else:
+
+        st.info(
+            "Stock history is not available."
+        )
+
+    st.divider()
+
+    # --------------------------------------------------------
+    # FLUOROCHEM HISTORICAL TRACKING
+    # --------------------------------------------------------
+
+    st.subheader(
+        "🥇 FLUOROCHEM HISTORICAL BENCHMARK"
+    )
+
+    fluorochem_history = get_fluorochem_history()
+
+    if not fluorochem_history.empty:
+
+        st.success(
+            "FLUOROCHEM historical records found."
+        )
+
+        st.dataframe(
+            fluorochem_history,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.download_button(
+            label="📥 Download FLUOROCHEM History",
+            data=fluorochem_history.to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+            file_name="fluorochem_history.csv",
+            mime="text/csv"
+        )
+
+    else:
+
+        st.warning(
+            "FLUOROCHEM historical records are not available."
+        )
+
+    st.divider()
+
+    # --------------------------------------------------------
+    # HISTORICAL SIGNAL DISTRIBUTION
+    # --------------------------------------------------------
+
+    st.subheader("📊 HISTORICAL SIGNAL DISTRIBUTION")
+
+    if (
+        not history.empty
+        and "Signal" in history.columns
+    ):
+
+        signal_summary = (
+            history["Signal"]
+            .value_counts()
+            .rename_axis("Signal")
+            .reset_index(name="Count")
+        )
+
+        st.dataframe(
+            signal_summary,
+            use_container_width=True,
+            hide_index=True
+        )
+
+    else:
+
+        st.info(
+            "Signal history is not available."
+        )
+
+
+# ============================================================
+# PART 11 COMPLETED
+# ============================================================
