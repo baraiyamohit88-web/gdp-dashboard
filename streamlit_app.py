@@ -1830,11 +1830,9 @@ with tab_ipo:
 
     st.divider()
 
-# WATCHLIST
-#======================================
-#IPO WATCHLIST
-#======================================
-with tab_ipo:
+# IPO WATCHLIST
+# ======================================
+
 st.subheader("📋 IPO WATCHLIST")
 
 ipo_list = load_ipo_watchlist()
@@ -1920,7 +1918,6 @@ else:
         st.rerun()
 
     st.divider()
-
     # ==================================
     # SCAN ALL IPOs
     # ==================================
