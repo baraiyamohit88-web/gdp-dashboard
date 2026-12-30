@@ -1,12 +1,19 @@
+# ==========================================
+# ANAND STOCK SCANNER PRO V9.0
+# PART 1 - FOUNDATION + DATABASE
+# ==========================================
+
 import streamlit as st
 import yfinance as yf
 import pandas as pd
 import numpy as np
+import sqlite3
 import requests
 import time
 import os
+import json
 
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from io import StringIO
 
 # ==========================================
@@ -14,36 +21,462 @@ from io import StringIO
 # ==========================================
 
 st.set_page_config(
-    page_title="ANAND STOCK SCANNER PRO V8.4",
+    page_title="ANAND STOCK SCANNER PRO V9.0",
     page_icon="📈",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="expanded"
 )
 
-st.title("ANAND STOCK SCANNER PRO V8.4")
+st.title("📈 ANAND STOCK SCANNER PRO V9.0")
 
 st.subheader(
     "NIFTY 500 SMART SWING SCANNER + IPO RADAR"
 )
 
 st.info(
-    "SMART RANKING | TOP 10 | BREAKOUT | "
-    "EXIT ALERT | IPO MOMENTUM RADAR"
+    "SMART BUY | TOP 10 | BREAKOUT | "
+    "LIQUIDITY SWEEP | IPO RADAR | "
+    "AUTOMATIC TRADE TRACKING | STRATEGY PERFORMANCE"
 )
 
+# ==========================================
+# DATABASE CONFIGURATION
+# ==========================================
+
+DB_FILE = "anand_scanner_v9.db"
+
 HISTORY_FILE = "scan_history.csv"
+
 IPO_FILE = "ipo_watchlist.csv"
 
 
 # ==========================================
-# STOCK LIST
+# DATABASE CONNECTION
+# ==========================================
+
+def get_connection():
+
+    conn = sqlite3.connect(
+        DB_FILE,
+        timeout=30,
+        check_same_thread=False
+    )
+
+    conn.execute("PRAGMA journal_mode=WAL")
+
+    conn.execute("PRAGMA foreign_keys=ON")
+
+    return conn
+
+
+# ==========================================
+# DATABASE INITIALIZATION
+# ==========================================
+
+def initialize_database():
+
+    conn = get_connection()
+
+    cursor = conn.cursor()
+
+    # SCAN HISTORY
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS scan_history (
+
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+            scan_id TEXT,
+
+            scan_date TEXT,
+
+            stock TEXT,
+
+            price REAL,
+
+            entry REAL,
+
+            stop_loss REAL,
+
+            target1 REAL,
+
+            target2 REAL,
+
+            rsi REAL,
+
+            volume_ratio REAL,
+
+            trend_score INTEGER,
+
+            rsi_score INTEGER,
+
+            volume_score INTEGER,
+
+            breakout_score INTEGER,
+
+            ema_score INTEGER,
+
+            smart_score INTEGER,
+
+            signal TEXT
+
+        )
+    """)
+
+    # AUTOMATIC TRADE TRACKING
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS trades (
+
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+            trade_id TEXT UNIQUE,
+
+            scan_id TEXT,
+
+            scan_date TEXT,
+
+            stock TEXT,
+
+            entry_price REAL,
+
+            stop_loss REAL,
+
+            target1 REAL,
+
+            target2 REAL,
+
+            smart_score INTEGER,
+
+            signal TEXT,
+
+            highest_price REAL,
+
+            lowest_price REAL,
+
+            trade_status TEXT DEFAULT 'ACTIVE',
+
+            exit_price REAL,
+
+            actual_return REAL,
+
+            exit_date TEXT,
+
+            outcome TEXT,
+
+            last_checked TEXT
+
+        )
+    """)
+
+    # TOP 10 HISTORY
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS top10_history (
+
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+            scan_id TEXT,
+
+            scan_date TEXT,
+
+            stock TEXT,
+
+            rank INTEGER,
+
+            price REAL,
+
+            entry REAL,
+
+            stop_loss REAL,
+
+            target1 REAL,
+
+            target2 REAL,
+
+            smart_score INTEGER,
+
+            rsi REAL,
+
+            volume_ratio REAL,
+
+            signal TEXT
+
+        )
+    """)
+
+    # IPO WATCHLIST
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS ipo_watchlist (
+
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+            symbol TEXT UNIQUE,
+
+            issue_price REAL,
+
+            listing_date TEXT
+
+        )
+    """)
+
+    # IPO RESULTS
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS ipo_results (
+
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+            scan_date TEXT,
+
+            symbol TEXT,
+
+            issue_price REAL,
+
+            current_price REAL,
+
+            vwap REAL,
+
+            volume_ratio REAL,
+
+            rsi REAL,
+
+            momentum REAL,
+
+            score INTEGER,
+
+            signal TEXT
+
+        )
+    """)
+
+    # STRATEGY PERFORMANCE LOG
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS performance_log (
+
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+            trade_id TEXT,
+
+            stock TEXT,
+
+            entry_price REAL,
+
+            exit_price REAL,
+
+            actual_return REAL,
+
+            outcome TEXT,
+
+            recorded_date TEXT
+
+        )
+    """)
+
+    # CREATE INDEXES
+
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_trades_stock
+        ON trades(stock)
+    """)
+
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_trades_status
+        ON trades(trade_status)
+    """)
+
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_history_scan
+        ON scan_history(scan_id)
+    """)
+
+    conn.commit()
+
+    conn.close()
+
+
+initialize_database()
+
+
+# ==========================================
+# DATABASE SAVE FUNCTIONS
+# ==========================================
+
+def save_scan_history(df, scan_id):
+
+    if df is None or df.empty:
+        return
+
+    conn = get_connection()
+
+    scan_date = datetime.now().strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
+
+    history = df.copy()
+
+    history["scan_id"] = scan_id
+
+    history["scan_date"] = scan_date
+
+    history = history.rename(columns={
+
+        "Stock": "stock",
+
+        "Price": "price",
+
+        "Entry": "entry",
+
+        "Stop Loss": "stop_loss",
+
+        "Target 1": "target1",
+
+        "Target 2": "target2",
+
+        "RSI": "rsi",
+
+        "Volume Ratio": "volume_ratio",
+
+        "Trend Score": "trend_score",
+
+        "RSI Score": "rsi_score",
+
+        "Volume Score": "volume_score",
+
+        "Breakout Score": "breakout_score",
+
+        "EMA Score": "ema_score",
+
+        "Smart Score": "smart_score",
+
+        "Signal": "signal"
+
+    })
+
+    columns = [
+
+        "scan_id",
+
+        "scan_date",
+
+        "stock",
+
+        "price",
+
+        "entry",
+
+        "stop_loss",
+
+        "target1",
+
+        "target2",
+
+        "rsi",
+
+        "volume_ratio",
+
+        "trend_score",
+
+        "rsi_score",
+
+        "volume_score",
+
+        "breakout_score",
+
+        "ema_score",
+
+        "smart_score",
+
+        "signal"
+
+    ]
+
+    history = history[columns]
+
+    history.to_sql(
+        "scan_history",
+        conn,
+        if_exists="append",
+        index=False
+    )
+
+    conn.close()
+
+
+# ==========================================
+# LOAD SCAN HISTORY
+# ==========================================
+
+def load_scan_history(limit=1000):
+
+    conn = get_connection()
+
+    df = pd.read_sql_query(
+        """
+        SELECT *
+        FROM scan_history
+        ORDER BY id DESC
+        LIMIT ?
+        """,
+        conn,
+        params=(limit,)
+    )
+
+    conn.close()
+
+    return df
+
+
+# ==========================================
+# RSI CALCULATION
+# ORIGINAL V8.3 FORMULA
+# ==========================================
+
+def calculate_rsi(close):
+
+    delta = close.diff()
+
+    gain = delta.clip(lower=0)
+
+    loss = -delta.clip(upper=0)
+
+    avg_gain = gain.ewm(
+        alpha=1/14,
+        min_periods=14,
+        adjust=False
+    ).mean()
+
+    avg_loss = loss.ewm(
+        alpha=1/14,
+        min_periods=14,
+        adjust=False
+    ).mean()
+
+    rs = avg_gain / avg_loss.replace(
+        0,
+        np.nan
+    )
+
+    return 100 - (
+        100 / (1 + rs)
+    )
+
+
+# ==========================================
+# NIFTY 500 STOCK LIST
 # ==========================================
 
 @st.cache_data(ttl=86400)
 def get_stocks():
 
     urls = [
+
         "https://archives.nseindia.com/content/indices/ind_nifty500list.csv",
+
         "https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv"
+
     ]
 
     for url in urls:
@@ -52,7 +485,9 @@ def get_stocks():
 
             response = requests.get(
                 url,
-                headers={"User-Agent": "Mozilla/5.0"},
+                headers={
+                    "User-Agent": "Mozilla/5.0"
+                },
                 timeout=25
             )
 
@@ -64,7 +499,9 @@ def get_stocks():
                         "utf-8-sig",
                         errors="replace"
                     )
-                )
+                ),
+                engine="python",
+                on_bad_lines="skip"
             )
 
             df.columns = df.columns.str.strip()
@@ -90,40 +527,13 @@ def get_stocks():
         except Exception:
             continue
 
-    raise ValueError("NIFTY 500 list unavailable")
+    raise ValueError(
+        "NIFTY 500 STOCK LIST UNAVAILABLE"
+    )
 
 
 # ==========================================
-# RSI
-# ==========================================
-
-def calculate_rsi(close):
-
-    delta = close.diff()
-
-    gain = delta.clip(lower=0)
-
-    loss = -delta.clip(upper=0)
-
-    avg_gain = gain.ewm(
-        alpha=1/14,
-        min_periods=14,
-        adjust=False
-    ).mean()
-
-    avg_loss = loss.ewm(
-        alpha=1/14,
-        min_periods=14,
-        adjust=False
-    ).mean()
-
-    rs = avg_gain / avg_loss.replace(0, np.nan)
-
-    return 100 - (100 / (1 + rs))
-
-
-# ==========================================
-# DATA EXTRACTION
+# YFINANCE DATA EXTRACTION
 # ==========================================
 
 def extract_data(downloaded, symbol):
@@ -170,7 +580,8 @@ def extract_data(downloaded, symbol):
 
 
 # ==========================================
-# STOCK ANALYSIS
+# ORIGINAL V8.3 BUY STRATEGY
+# DO NOT CHANGE CONDITIONS
 # ==========================================
 
 def analyse(symbol, data):
@@ -181,21 +592,30 @@ def analyse(symbol, data):
             return None
 
         required = [
+
             "Close",
+
             "High",
+
             "Low",
+
             "Volume"
+
         ]
 
         if not all(
-            col in data.columns
-            for col in required
+            column in data.columns
+            for column in required
         ):
 
             return None
 
         data = data.dropna(
-            subset=["Close", "High", "Low"]
+            subset=[
+                "Close",
+                "High",
+                "Low"
+            ]
         )
 
         if len(data) < 252:
@@ -213,7 +633,9 @@ def analyse(symbol, data):
             .astype(float)
         )
 
-        price = float(close.iloc[-1])
+        price = float(
+            close.iloc[-1]
+        )
 
         ema21 = close.ewm(
             span=21,
@@ -233,11 +655,20 @@ def analyse(symbol, data):
             calculate_rsi(close).iloc[-1]
         )
 
-        avg_volume = volume.rolling(20).mean().iloc[-1]
+        avg_volume = (
+            volume.rolling(20).mean().iloc[-1]
+        )
 
         volume_ratio = (
-            float(volume.iloc[-1] / avg_volume)
-            if avg_volume > 0 else 0
+
+            float(
+                volume.iloc[-1] / avg_volume
+            )
+
+            if avg_volume > 0
+
+            else 0
+
         )
 
         previous_high = float(
@@ -248,13 +679,23 @@ def analyse(symbol, data):
             high.tail(252).max()
         )
 
-        e21 = float(ema21.iloc[-1])
+        e21 = float(
+            ema21.iloc[-1]
+        )
 
-        e50 = float(ema50.iloc[-1])
+        e50 = float(
+            ema50.iloc[-1]
+        )
 
-        d50 = float(dma50.iloc[-1])
+        d50 = float(
+            dma50.iloc[-1]
+        )
 
-        d200 = float(dma200.iloc[-1])
+        d200 = float(
+            dma200.iloc[-1]
+        )
+
+        # TREND SCORE
 
         trend_score = 0
 
@@ -264,37 +705,57 @@ def analyse(symbol, data):
         if d50 > d200:
             trend_score += 15
 
+        # RSI SCORE
+
         rsi_score = 0
 
         if 50 <= rsi <= 65:
+
             rsi_score = 20
 
-        elif 45 <= rsi <= 50 or 65 < rsi <= 70:
+        elif 45 <= rsi < 50 or 65 < rsi <= 70:
+
             rsi_score = 12
 
         elif 40 <= rsi < 45:
+
             rsi_score = 5
+
+        # VOLUME SCORE
 
         volume_score = 0
 
         if volume_ratio >= 2:
+
             volume_score = 20
 
         elif volume_ratio >= 1.5:
+
             volume_score = 15
 
         elif volume_ratio >= 1.2:
+
             volume_score = 10
 
         elif volume_ratio >= 1:
+
             volume_score = 5
 
+        # BREAKOUT
+
         breakout = (
+
             price > previous_high
+
             and volume_ratio >= 1.2
+
         )
 
-        breakout_score = 20 if breakout else 0
+        breakout_score = (
+            20 if breakout else 0
+        )
+
+        # EMA SCORE
 
         ema_score = 0
 
@@ -304,49 +765,85 @@ def analyse(symbol, data):
         if price > e50:
             ema_score += 5
 
+        # SMART SCORE
+
         total_score = (
+
             trend_score
+
             + rsi_score
+
             + volume_score
+
             + breakout_score
+
             + ema_score
+
         )
+
+        # EXIT ALERT
 
         exit_alert = price < e50
 
+        # TREND
+
         trend = (
+
             price > d50
+
             and price > d200
+
             and d50 > d200
+
         )
+
+        # ORIGINAL BUY CONDITIONS
 
         buy = (
+
             trend
+
             and price > e21
+
             and price > e50
+
             and 50 <= rsi <= 70
+
             and volume_ratio >= 1.2
+
         )
 
+        # SIGNAL
+
         if exit_alert:
+
             signal = "EXIT"
 
         elif buy and breakout:
+
             signal = "BUY + BREAKOUT"
 
         elif buy:
+
             signal = "BUY"
 
         elif breakout:
+
             signal = "BREAKOUT"
 
         elif trend:
+
             signal = "WATCH"
 
         else:
+
             signal = "AVOID"
 
+        # ENTRY
+
         entry = price
+
+        # STOP LOSS
 
         recent_low = float(
             low.tail(20).min()
@@ -367,9 +864,18 @@ def analyse(symbol, data):
         if risk <= 0:
             return None
 
+        # TARGETS
+
+        target1 = entry + risk * 2
+
+        target2 = entry + risk * 3
+
         return {
 
-            "Stock": symbol.replace(".NS", ""),
+            "Stock": symbol.replace(
+                ".NS",
+                ""
+            ),
 
             "Price": round(price, 2),
 
@@ -377,9 +883,9 @@ def analyse(symbol, data):
 
             "Stop Loss": round(stop, 2),
 
-            "Target 1": round(entry + risk * 2, 2),
+            "Target 1": round(target1, 2),
 
-            "Target 2": round(entry + risk * 3, 2),
+            "Target 2": round(target2, 2),
 
             "21 EMA": round(e21, 2),
 
@@ -412,11 +918,48 @@ def analyse(symbol, data):
         }
 
     except Exception:
+
         return None
 
 
 # ==========================================
-# SCAN MARKET
+# SESSION STATE INITIALIZATION
+# ==========================================
+
+if "scanner_data" not in st.session_state:
+
+    st.session_state["scanner_data"] = pd.DataFrame()
+
+
+if "raw_data_map" not in st.session_state:
+
+    st.session_state["raw_data_map"] = {}
+
+
+if "missing_data" not in st.session_state:
+
+    st.session_state["missing_data"] = pd.DataFrame()
+
+
+if "ipo_results" not in st.session_state:
+
+    st.session_state["ipo_results"] = pd.DataFrame()
+
+
+if "current_scan_id" not in st.session_state:
+
+    st.session_state["current_scan_id"] = None
+
+
+# ==========================================
+# PART 1 COMPLETED
+# ==========================================
+# ==========================================
+# PART 2 - AUTOMATIC SCANNER + TOP 10
+# ==========================================
+
+# ==========================================
+# SCAN MARKET WITH RETRY
 # ==========================================
 
 def scan_market():
@@ -437,757 +980,9 @@ def scan_market():
 
     batch_size = 10
 
-    for start in range(
-        0,
-        total,
-        batch_size
-    ):
+    for start in range(0, total, batch_size):
 
-        batch = stocks[
-            start:start + batch_size
-        ]
-
-        try:
-
-            downloaded = yf.download(
-                batch,
-                period="2y",
-                interval="1d",
-                group_by="ticker",
-                auto_adjust=True,
-                threads=False,
-                progress=False,
-                timeout=30
-            )
-
-        except Exception:
-
-            downloaded = None
-
-        for symbol in batch:
-
-            stock_data = extract_data(
-                downloaded,
-                symbol
-            )
-
-            result = analyse(
-                symbol,
-                stock_data
-            )
-
-            if result:
-
-                results.append(result)
-
-                raw_data_map[symbol] = stock_data
-
-            else:
-
-                missing.append(symbol)
-
-        completed = min(
-            start + batch_size,
-            total
-        )
-
-        progress.progress(
-            completed / total
-        )
-
-        status.write(
-            f"Scanning {completed}/{total} | "
-            f"Analysed {len(results)}"
-        )
-
-        time.sleep(0.3)
-
-    progress.empty()
-
-    status.empty()
-
-    return (
-        pd.DataFrame(results),
-        pd.DataFrame({
-            "Missing Stock": missing
-        }),
-        total,
-        0,
-        raw_data_map
-    )
-
-
-# ==========================================
-# HISTORY
-# ==========================================
-
-def save_history(df):
-
-    if df.empty:
-        return
-
-    history = df.copy()
-
-    history["Scan Date"] = datetime.now().strftime(
-        "%Y-%m-%d %H:%M"
-    )
-
-    if os.path.exists(HISTORY_FILE):
-
-        old = pd.read_csv(HISTORY_FILE)
-
-        history = pd.concat(
-            [old, history],
-            ignore_index=True
-        )
-
-    history.to_csv(
-        HISTORY_FILE,
-        index=False
-    )
-# ==========================================
-# LIQUIDITY SWEEP / BEAR TRAP
-# ==========================================
-
-def analyse_liquidity_sweep(
-    symbol,
-    data,
-    lookback_high=20,
-    near_52w_pct=0.05
-):
-
-    try:
-
-        if data is None or data.empty:
-            return None
-
-        required = [
-            "Close",
-            "High",
-            "Low",
-            "Volume"
-        ]
-
-        if not all(
-            col in data.columns
-            for col in required
-        ):
-            return None
-
-        data = data.dropna(
-            subset=["Close", "High", "Low"]
-        )
-
-        if len(data) < 252:
-            return None
-
-        close = data["Close"].astype(float)
-
-        high = data["High"].astype(float)
-
-        low = data["Low"].astype(float)
-
-        volume = data["Volume"].fillna(0).astype(float)
-
-        price = float(close.iloc[-1])
-
-        prev_close = float(close.iloc[-2])
-
-        high_recent = float(
-            high.tail(lookback_high).max()
-        )
-
-        high52 = float(
-            high.tail(252).max()
-        )
-
-        avg_volume = volume.rolling(20).mean().iloc[-1]
-
-        volume_ratio = (
-            float(volume.iloc[-1] / avg_volume)
-            if avg_volume > 0 else 0
-        )
-
-        failed_breakout = (
-            high_recent >= high52 * (1 - near_52w_pct)
-            and price < high_recent
-        )
-
-        ema20 = float(
-            close.ewm(
-                span=20,
-                adjust=False
-            ).mean().iloc[-1]
-        )
-
-        shakeout_dip = (
-            price < prev_close
-            or price < ema20
-        )
-
-        candle_range = max(
-            float(high.iloc[-1] - low.iloc[-1]),
-            1e-9
-        )
-
-        lower_wick = max(
-            0.0,
-            min(price, prev_close) - float(low.iloc[-1])
-        )
-
-        wick_ratio = lower_wick / candle_range
-
-        dist_52w_pct = (
-            (high52 - price) / high52 * 100
-            if high52 > 0 else 999
-        )
-
-        near_52w = (
-            dist_52w_pct <= near_52w_pct * 100
-        )
-
-        support_1 = round(
-            float(low.tail(10).min()),
-            2
-        )
-
-        support_2 = round(
-            float(low.tail(30).min()),
-            2
-        )
-
-        reclaim_level = round(
-            high_recent,
-            2
-        )
-
-        projected_target = round(
-            reclaim_level * 1.075,
-            2
-        )
-
-        score = 0
-
-        if failed_breakout:
-            score += 35
-
-        if shakeout_dip:
-            score += 25
-
-        if near_52w:
-            score += 20
-
-        if volume_ratio >= 1.2:
-            score += 10
-
-        if wick_ratio >= 0.35:
-            score += 10
-
-        if score == 0:
-            return None
-
-        if price > reclaim_level:
-
-            setup_status = "Reclaimed Breakout"
-
-        elif failed_breakout and shakeout_dip:
-
-            setup_status = "Bear Trap / Sweep"
-
-        else:
-
-            setup_status = "Watch Shakeout"
-
-        return {
-
-            "Stock": symbol.replace(".NS", ""),
-
-            "Setup": setup_status,
-
-            "Price": round(price, 2),
-
-            "Support 1": support_1,
-
-            "Support 2": support_2,
-
-            "Reclaim Level": reclaim_level,
-
-            "Target (~7.5%)": projected_target,
-
-            "52W High": round(high52, 2),
-
-            "Dist 52W %": round(dist_52w_pct, 2),
-
-            "Volume Ratio": round(volume_ratio, 2),
-
-            "Sweep Score": score
-
-        }
-
-    except Exception:
-        return None
-
-
-# ==========================================
-# IPO WATCHLIST
-# ==========================================
-
-def load_ipo_watchlist():
-
-    columns = [
-        "Symbol",
-        "Issue Price",
-        "Listing Date"
-    ]
-
-    if os.path.exists(IPO_FILE):
-
-        try:
-
-            df = pd.read_csv(IPO_FILE)
-
-            for col in columns:
-
-                if col not in df.columns:
-                    df[col] = None
-
-            return df[columns]
-
-        except Exception:
-            pass
-
-    return pd.DataFrame(columns=columns)
-
-
-def save_ipo_watchlist(df):
-
-    df.to_csv(
-        IPO_FILE,
-        index=False
-    )
-
-
-# ==========================================
-# VWAP
-# ==========================================
-
-def calculate_vwap(data):
-
-    if data is None or data.empty:
-        return None
-
-    try:
-
-        typical_price = (
-            data["High"]
-            + data["Low"]
-            + data["Close"]
-        ) / 3
-
-        volume = data["Volume"].fillna(0)
-
-        total_volume = volume.sum()
-
-        if total_volume <= 0:
-            return None
-
-        return float(
-            (typical_price * volume).sum()
-            / total_volume
-        )
-
-    except Exception:
-        return None
-
-
-# ==========================================
-# MARKET TREND
-# ==========================================
-
-@st.cache_data(ttl=60)
-def get_market_trend():
-
-    try:
-
-        data = yf.download(
-            "^NSEI",
-            period="5d",
-            interval="5m",
-            progress=False,
-            threads=False
-        )
-
-        if data is None or data.empty:
-            return "DATA UNAVAILABLE"
-
-        if isinstance(
-            data.columns,
-            pd.MultiIndex
-        ):
-
-            data.columns = (
-                data.columns.get_level_values(0)
-            )
-
-        close = data["Close"].dropna()
-
-        if len(close) < 2:
-            return "DATA UNAVAILABLE"
-
-        current = float(close.iloc[-1])
-
-        previous = float(close.iloc[-2])
-
-        if current > previous:
-            return "POSITIVE"
-
-        elif current < previous:
-            return "NEGATIVE"
-
-        return "SIDEWAYS"
-
-    except Exception:
-        return "DATA UNAVAILABLE"
-
-
-# ==========================================
-# IPO ANALYSIS
-# ==========================================
-
-def analyse_ipo(
-    symbol,
-    issue_price,
-    listing_date
-):
-
-    try:
-
-        ticker = symbol.strip().upper()
-
-        if not ticker.endswith(".NS"):
-            ticker += ".NS"
-
-        if issue_price <= 0:
-            return {
-                "IPO": symbol,
-                "Signal": "INVALID ISSUE PRICE"
-            }
-
-        # DAILY DATA
-
-        daily = yf.download(
-            ticker,
-            period="3mo",
-            interval="1d",
-            auto_adjust=False,
-            progress=False,
-            threads=False
-        )
-
-        if daily is None or daily.empty:
-
-            return {
-                "IPO": symbol,
-                "Signal": "DATA UNAVAILABLE"
-            }
-
-        if isinstance(
-            daily.columns,
-            pd.MultiIndex
-        ):
-
-            daily.columns = (
-                daily.columns.get_level_values(0)
-            )
-
-        daily = daily.dropna(
-            subset=["Close", "High", "Low"]
-        )
-
-        listing_day = pd.to_datetime(
-            listing_date
-        ).date()
-
-        available_dates = pd.to_datetime(
-            daily.index
-        ).date
-
-        listing_rows = daily[
-            np.array(available_dates) >= listing_day
-        ]
-
-        if listing_rows.empty:
-
-            return {
-                "IPO": symbol,
-                "Signal": "LISTING DATA WAIT"
-            }
-
-        day1_close = float(
-            listing_rows["Close"].iloc[0]
-        )
-
-        day2_close = (
-            float(listing_rows["Close"].iloc[1])
-            if len(listing_rows) >= 2
-            else None
-        )
-
-        day1_change = (
-            (day1_close - issue_price)
-            / issue_price * 100
-        )
-
-        day2_change = (
-            (day2_close - day1_close)
-            / day1_close * 100
-            if day2_close is not None and day1_close > 0
-            else None
-        )
-
-        # INTRADAY DATA
-
-        intraday = yf.download(
-            ticker,
-            period="5d",
-            interval="5m",
-            auto_adjust=False,
-            progress=False,
-            threads=False
-        )
-
-        if intraday is None or intraday.empty:
-
-            return {
-                "IPO": symbol,
-                "Signal": "INTRADAY DATA UNAVAILABLE"
-            }
-
-        if isinstance(
-            intraday.columns,
-            pd.MultiIndex
-        ):
-
-            intraday.columns = (
-                intraday.columns.get_level_values(0)
-            )
-
-        intraday = intraday.dropna(
-            subset=["Close", "High", "Low"]
-        )
-
-        if intraday.empty:
-            return None
-
-        latest_time = pd.Timestamp(
-            intraday.index[-1]
-        )
-
-        now = (
-            pd.Timestamp.now(tz=latest_time.tz)
-            if latest_time.tz is not None
-            else pd.Timestamp.now()
-        )
-
-        age_minutes = (
-            now - latest_time
-        ).total_seconds() / 60
-
-        data_status = (
-            "DELAYED DATA"
-            if age_minutes > 90
-            else "INTRADAY DATA"
-        )
-
-        # LATEST SESSION
-
-        latest_session_date = latest_time.date()
-
-        session_mask = (
-            pd.to_datetime(intraday.index).date
-            == latest_session_date
-        )
-
-        session_data = intraday.loc[
-            session_mask
-        ].copy()
-
-        if session_data.empty:
-            return None
-
-        intraday_close = (
-            intraday["Close"].astype(float)
-        )
-
-        session_close = (
-            session_data["Close"].astype(float)
-        )
-
-        session_volume = (
-            session_data["Volume"]
-            .fillna(0)
-            .astype(float)
-        )
-
-        current_price = float(
-            session_close.iloc[-1]
-        )
-
-        # VWAP
-
-    # VWAP
-
-        vwap = calculate_vwap(session_data)
-
-        # WICK RATIO
-
-        candle_range = max(
-            float(session_data["High"].iloc[-1] -
-                  session_data["Low"].iloc[-1]),
-            1e-9
-        )
-
-        lower_wick = max(
-            0.0,
-            min(
-                current_price,
-                float(session_close.iloc[-2])
-                if len(session_close) >= 2
-                else current_price
-            ) - float(session_data["Low"].iloc[-1])
-        )
-
-        wick_ratio = lower_wick / candle_range
-
-        dist_52w_pct = (
-            ((high52 - price) / high52) * 100
-            if high52 > 0 else 999.0
-        )
-
-        wick_ratio = lower_wick / candle_range
-
-        dist_52w_pct = (
-            ((high52 - price) / high52) * 100
-            if high52 > 0 else 999.0
-        )
-
-        near_52w = (
-            dist_52w_pct <= (near_52w_pct * 100)
-        )
-
-        support_1 = round(
-            float(low.tail(10).min()),
-            2
-        )
-
-        support_2 = round(
-            float(low.tail(30).min()),
-            2
-        )
-
-        reclaim_level = round(
-            high_recent,
-            2
-        )
-
-        projected_target = round(
-            reclaim_level * 1.075,
-            2
-        )
-
-        score = 0
-
-        if failed_breakout:
-            score += 35
-
-        if shakeout_dip:
-            score += 25
-
-        if near_52w:
-            score += 20
-
-        if volume_ratio >= 1.2:
-            score += 10
-
-        if wick_ratio >= 0.35:
-            score += 10
-
-        if score == 0:
-            return None
-
-        if price > reclaim_level:
-
-            setup_status = "Reclaimed Breakout"
-
-        elif failed_breakout and shakeout_dip:
-
-            setup_status = "Bear Trap / Sweep"
-
-        else:
-
-            setup_status = "Watch Shakeout"
-
-        return {
-
-            "Stock": symbol.replace(".NS", ""),
-
-            "Setup": setup_status,
-
-            "Price": round(price, 2),
-
-            "Support 1": support_1,
-
-            "Support 2": support_2,
-
-            "Reclaim Level": reclaim_level,
-
-            "Target (~7.5%)": projected_target,
-
-            "52W High": round(high52, 2),
-
-            "Dist 52W %": round(dist_52w_pct, 2),
-
-            "Volume Ratio": round(volume_ratio, 2),
-
-            "Sweep Score": score
-
-        }
-
-    except Exception:
-        return None
-
-
-# ==========================================
-# SCAN WITH RETRY
-# ==========================================
-
-def scan_market():
-
-    stocks = get_stocks()
-
-    results = []
-
-    raw_data_map = {}
-
-    missing = []
-
-    total = len(stocks)
-
-    progress = st.progress(0)
-
-    status = st.empty()
-
-    batch_size = 10
-
-    for start in range(
-        0,
-        total,
-        batch_size
-    ):
-
-        batch = stocks[
-            start:start + batch_size
-        ]
+        batch = stocks[start:start + batch_size]
 
         downloaded = None
 
@@ -1268,7 +1063,11 @@ def scan_market():
                     timeout=25
                 )
 
-                if not data.empty:
+                if data is not None and not data.empty:
+
+                    if isinstance(data.columns, pd.MultiIndex):
+
+                        data.columns = data.columns.get_level_values(0)
 
                     result = analyse(
                         symbol,
@@ -1289,19 +1088,24 @@ def scan_market():
             time.sleep(0.5)
 
     missing = [
-        s for s in missing
-        if s not in retry_success
+        symbol
+        for symbol in missing
+        if symbol not in retry_success
     ]
 
     progress.empty()
 
     status.empty()
 
+    result_df = pd.DataFrame(results)
+
+    missing_df = pd.DataFrame({
+        "Missing Stock": missing
+    })
+
     return (
-        pd.DataFrame(results),
-        pd.DataFrame({
-            "Missing Stock": missing
-        }),
+        result_df,
+        missing_df,
         total,
         len(retry_success),
         raw_data_map
@@ -1309,707 +1113,338 @@ def scan_market():
 
 
 # ==========================================
-# HISTORY
+# SAVE TOP 10 HISTORY
 # ==========================================
 
-def save_history(df):
+def save_top10_history(top10, scan_id):
 
-    if df.empty:
+    if top10 is None or top10.empty:
         return
 
-    history = df.copy()
+    conn = get_connection()
 
-    history["Scan Date"] = datetime.now().strftime(
-        "%Y-%m-%d %H:%M"
+    scan_date = datetime.now().strftime(
+        "%Y-%m-%d %H:%M:%S"
     )
 
-    if os.path.exists(HISTORY_FILE):
+    history = top10.copy()
 
-        old = pd.read_csv(HISTORY_FILE)
+    history["scan_id"] = scan_id
 
-        history = pd.concat(
-            [old, history],
-            ignore_index=True
-        )
+    history["scan_date"] = scan_date
 
-    history.to_csv(
-        HISTORY_FILE,
-        index=False
+    history["rank"] = range(
+        1,
+        len(history) + 1
     )
 
+    history = history.rename(columns={
 
-# ==========================================
-# IPO RADAR
-# ==========================================
+        "Stock": "stock",
 
-def load_ipo_watchlist():
+        "Price": "price",
+
+        "Entry": "entry",
+
+        "Stop Loss": "stop_loss",
+
+        "Target 1": "target1",
+
+        "Target 2": "target2",
+
+        "Smart Score": "smart_score",
+
+        "RSI": "rsi",
+
+        "Volume Ratio": "volume_ratio",
+
+        "Signal": "signal"
+
+    })
 
     columns = [
-        "Symbol",
-        "Issue Price",
-        "Listing Date"
+
+        "scan_id",
+
+        "scan_date",
+
+        "stock",
+
+        "rank",
+
+        "price",
+
+        "entry",
+
+        "stop_loss",
+
+        "target1",
+
+        "target2",
+
+        "smart_score",
+
+        "rsi",
+
+        "volume_ratio",
+
+        "signal"
+
     ]
 
-    if os.path.exists(IPO_FILE):
-
-        try:
-
-            df = pd.read_csv(IPO_FILE)
-
-            for col in columns:
-
-                if col not in df.columns:
-                    df[col] = None
-
-            return df[columns]
-
-        except Exception:
-            pass
-
-    return pd.DataFrame(columns=columns)
-
-
-def save_ipo_watchlist(df):
-
-    df.to_csv(
-        IPO_FILE,
+    history[columns].to_sql(
+        "top10_history",
+        conn,
+        if_exists="append",
         index=False
     )
 
-
-# ==========================================
-# INTRADAY VWAP
-# ==========================================
-
-def calculate_vwap(data):
-
-    if data is None or data.empty:
-        return None
-
-    try:
-
-        df = data.copy()
-
-        if "Volume" not in df.columns:
-            return None
-
-        typical_price = (
-            df["High"] +
-            df["Low"] +
-            df["Close"]
-        ) / 3
-
-        volume = df["Volume"].fillna(0)
-
-        total_volume = volume.sum()
-
-        if total_volume <= 0:
-            return None
-
-        vwap = (
-            typical_price * volume
-        ).sum() / total_volume
-
-        return float(vwap)
-
-    except Exception:
-        return None
+    conn.close()
 
 
 # ==========================================
-# MARKET TREND
+# AUTOMATIC BUY TRADE REGISTRATION
 # ==========================================
 
-@st.cache_data(ttl=60)
-def get_market_trend():
+def register_buy_trades(df, scan_id):
 
-    try:
+    if df is None or df.empty:
+        return
 
-        data = yf.download(
-            "^NSEI",
-            period="5d",
-            interval="5m",
-            progress=False,
-            threads=False
+    buy_df = df[
+        df["Signal"].isin([
+            "BUY",
+            "BUY + BREAKOUT"
+        ])
+    ].copy()
+
+    if buy_df.empty:
+        return
+
+    conn = get_connection()
+
+    cursor = conn.cursor()
+
+    scan_date = datetime.now().strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
+
+    for _, row in buy_df.iterrows():
+
+        trade_id = (
+            f"{scan_id}_{row['Stock']}"
         )
 
-        if data is None or data.empty:
-            return "DATA UNAVAILABLE"
+        cursor.execute(
+            """
+            INSERT OR IGNORE INTO trades (
+
+                trade_id,
+                scan_id,
+                scan_date,
+                stock,
+                entry_price,
+                stop_loss,
+                target1,
+                target2,
+                smart_score,
+                signal,
+                highest_price,
+                lowest_price,
+                trade_status
 
-        if isinstance(data.columns, pd.MultiIndex):
-
-            data.columns = data.columns.get_level_values(0)
-
-        close = data["Close"].dropna()
-
-        if len(close) < 2:
-            return "DATA UNAVAILABLE"
-
-        current = float(close.iloc[-1])
-
-        previous = float(close.iloc[-2])
-
-        if current > previous:
-            return "POSITIVE"
-
-        elif current < previous:
-            return "NEGATIVE"
-
-        return "SIDEWAYS"
-
-    except Exception:
-
-        return "DATA UNAVAILABLE"
-
-
-# ==========================================
-# IPO ANALYSIS
-# ==========================================
-
-def analyse_ipo(symbol, issue_price, listing_date):
-
-    try:
-
-        ticker = symbol.strip().upper()
-
-        if not ticker.endswith(".NS"):
-            ticker += ".NS"
-
-        # DAILY DATA
-
-        daily = yf.download(
-            ticker,
-            period="3mo",
-            interval="1d",
-            auto_adjust=False,
-            progress=False,
-            threads=False
-        )
-
-        if daily is None or daily.empty:
-
-            return {
-                "IPO": symbol,
-                "Signal": "DATA UNAVAILABLE"
-            }
-
-        if isinstance(daily.columns, pd.MultiIndex):
-
-            daily.columns = daily.columns.get_level_values(0)
-
-        daily = daily.dropna(
-            subset=["Close", "High", "Low"]
-        )
-
-        if daily.empty:
-            return None
-
-        close = daily["Close"].astype(float)
-
-        listing_day = pd.to_datetime(
-            listing_date
-        ).date()
-
-        available_dates = pd.to_datetime(
-            daily.index
-        ).date
-
-        listing_rows = daily[
-            np.array(available_dates) >= listing_day
-        ]
-
-        if listing_rows.empty:
-
-            return {
-                "IPO": symbol,
-                "Signal": "LISTING DATA WAIT"
-            }
-
-        day1_close = float(
-            listing_rows["Close"].iloc[0]
-        )
-
-        day2_close = (
-            float(listing_rows["Close"].iloc[1])
-            if len(listing_rows) >= 2
-            else None
-        )
-
-        day1_change = (
-            (day1_close - issue_price)
-            / issue_price * 100
-        )
-
-        day2_change = (
-            (
-                day2_close - day1_close
-            ) / day1_close * 100
-            if day2_close is not None
-            else None
-        )
-
-        # ==================================
-        # INTRADAY DATA
-        # ==================================
-
-        intraday = yf.download(
-            ticker,
-            period="5d",
-            interval="5m",
-            auto_adjust=False,
-            progress=False,
-            threads=False
-        )
-
-        if intraday is None or intraday.empty:
-
-            return {
-                "IPO": symbol,
-                "Signal": "INTRADAY DATA UNAVAILABLE"
-            }
-
-        if isinstance(intraday.columns, pd.MultiIndex):
-
-            intraday.columns = intraday.columns.get_level_values(0)
-
-        intraday = intraday.dropna(
-            subset=["Close", "High", "Low"]
-        )
-
-        if intraday.empty:
-            return None
-
-        # ==================================
-        # LATEST DATA STATUS
-        # ==================================
-
-        latest_time = pd.Timestamp(
-            intraday.index[-1]
-        )
-
-        now = pd.Timestamp.now(
-            tz=latest_time.tz
-        ) if latest_time.tz is not None else pd.Timestamp.now()
-
-        age_minutes = (
-            now - latest_time
-        ).total_seconds() / 60
-
-        if age_minutes > 90:
-
-            data_status = "DELAYED DATA"
-
-        else:
-
-            data_status = "INTRADAY DATA"
-
-        # ==================================
-        # LATEST TRADING SESSION
-        # ==================================
-
-        latest_session_date = latest_time.date()
-
-        session_mask = (
-            pd.to_datetime(intraday.index).date
-            == latest_session_date
-        )
-
-        session_data = intraday.loc[
-            session_mask
-        ].copy()
-
-        if session_data.empty:
-            return None
-
-        intraday_close = (
-            intraday["Close"].astype(float)
-        )
-
-        session_close = (
-            session_data["Close"].astype(float)
-        )
-
-        session_volume = (
-            session_data["Volume"].fillna(0).astype(float)
-        )
-
-        current_price = float(
-            session_close.iloc[-1]
-        )
-
-        # ==================================
-        # SESSION VWAP
-        # ==================================
-
-        vwap = calculate_vwap(
-            session_data
-        )
-
-        # ==================================
-        # VOLUME ANALYSIS
-        # ==================================
-
-        avg_volume = float(
-            session_volume.mean()
-        )
-
-        recent_volume = float(
-            session_volume.tail(5).mean()
-        )
-
-        volume_ratio = (
-            recent_volume / avg_volume
-            if avg_volume > 0
-            else 0
-        )
-
-        # ==================================
-        # RSI
-        # ==================================
-
-        rsi_series = calculate_rsi(
-            intraday_close
-        )
-
-        rsi = (
-            float(rsi_series.iloc[-1])
-            if not pd.isna(rsi_series.iloc[-1])
-            else 50
-        )
-
-        # ==================================
-        # EMA
-        # ==================================
-
-        ema9 = float(
-            intraday_close.ewm(
-                span=9,
-                adjust=False
-            ).mean().iloc[-1]
-        )
-
-        ema21 = float(
-            intraday_close.ewm(
-                span=21,
-                adjust=False
-            ).mean().iloc[-1]
-        )
-
-        # ==================================
-        # PRICE MOMENTUM
-        # ==================================
-
-        momentum = (
-            (
-                intraday_close.iloc[-1]
-                - intraday_close.iloc[-6]
             )
-            / intraday_close.iloc[-6]
-        ) * 100 if len(intraday_close) >= 6 else 0
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
 
-        # ==================================
-        # MARKET TREND
-        # ==================================
+                trade_id,
 
-        market_trend = get_market_trend()
+                scan_id,
 
-        # ==================================
-        # SCORE
-        # ==================================
+                scan_date,
 
-        score = 0
+                row["Stock"],
 
-        # VWAP
+                float(row["Entry"]),
 
-        if vwap is not None:
+                float(row["Stop Loss"]),
 
-            if current_price > vwap:
-                score += 20
+                float(row["Target 1"]),
 
-            elif current_price >= vwap * 0.995:
-                score += 10
+                float(row["Target 2"]),
 
-        # EMA
+                int(row["Smart Score"]),
 
-        if current_price > ema9:
-            score += 10
+                row["Signal"],
 
-        if ema9 > ema21:
-            score += 10
+                float(row["Entry"]),
 
-        # VOLUME
+                float(row["Entry"]),
 
-        if volume_ratio >= 2:
-            score += 15
+                "ACTIVE"
 
-        elif volume_ratio >= 1.5:
-            score += 12
-
-        elif volume_ratio >= 1.2:
-            score += 8
-
-        # RSI
-
-        if 55 <= rsi <= 70:
-            score += 15
-
-        elif 50 <= rsi < 55:
-            score += 10
-
-        elif 45 <= rsi < 50:
-            score += 5
-
-        # MOMENTUM
-
-        if momentum >= 2:
-            score += 15
-
-        elif momentum >= 1:
-            score += 10
-
-        elif momentum > 0:
-            score += 5
-
-        # MARKET
-
-        if market_trend == "POSITIVE":
-            score += 5
-
-        # ==================================
-        # DAY 2 STRENGTH
-        # ==================================
-
-        # Day 1 breakout is NOT mandatory.
-        # Day 2 positive performance gives bonus points only.
-
-        if day2_change is not None:
-
-            if day2_change > 2:
-                score += 10
-
-            elif day2_change > 0:
-                score += 5
-
-        # ==================================
-        # ENTRY / STOP / TARGET
-        # ==================================
-
-        entry = current_price
-
-        recent_low = float(
-            session_data["Low"].tail(12).min()
+            )
         )
 
-        stop = min(
-            recent_low,
-            current_price * 0.97
-        )
+    conn.commit()
 
-        risk = current_price - stop
-
-        if risk > 0:
-
-            target1 = current_price + risk * 2
-
-            target2 = current_price + risk * 3
-
-        else:
-
-            target1 = np.nan
-
-            target2 = np.nan
-
-        # ==================================
-        # SIGNAL
-        # ==================================
-
-        if data_status == "DELAYED DATA":
-
-            signal = "WAIT - DELAYED DATA"
-
-        elif score >= 80:
-
-            signal = "STRONG BUY WATCH"
-
-        elif score >= 70:
-
-            signal = "BUY WATCH"
-
-        elif score >= 55:
-
-            signal = "WAIT"
-
-        else:
-
-            signal = "AVOID"
-
-        # ==================================
-        # SHORT TERM
-        # ==================================
-
-        if score >= 80 and momentum > 0:
-
-            short_term = "STRONG"
-
-        elif score >= 65:
-
-            short_term = "MODERATE"
-
-        else:
-
-            short_term = "WEAK"
-
-        # ==================================
-        # SWING
-        # ==================================
-
-        if (
-            score >= 80
-            and day2_change is not None
-            and day2_change > 0
-        ):
-
-            swing = "STRONG"
-
-        elif score >= 65:
-
-            swing = "WATCH"
-
-        else:
-
-            swing = "WEAK"
-
-        return {
-
-            "IPO": symbol,
-
-            "Issue Price": round(issue_price, 2),
-
-            "Listing Date": str(listing_date),
-
-            "Current Price": round(current_price, 2),
-
-            "Listing Change %": round(day1_change, 2),
-
-            "Day 2 Change %": (
-                round(day2_change, 2)
-                if day2_change is not None
-                else None
-            ),
-
-            "VWAP": (
-                round(vwap, 2)
-                if vwap is not None
-                else None
-            ),
-
-            "Volume Ratio": round(volume_ratio, 2),
-
-            "RSI": round(rsi, 2),
-
-            "Momentum %": round(momentum, 2),
-
-            "Market": market_trend,
-
-            "Entry": round(entry, 2),
-
-            "Stop Loss": round(stop, 2),
-
-            "Target 1": round(target1, 2),
-
-            "Target 2": round(target2, 2),
-
-            "Score": score,
-
-            "Short Term": short_term,
-
-            "Swing": swing,
-
-            "Signal": signal,
-
-            "Data Status": data_status
-
-        }
-
-    except Exception as e:
-
-        return {
-            "IPO": symbol,
-            "Signal": "ANALYSIS ERROR",
-            "Error": str(e)
-        }
+    conn.close()
 
 
 # ==========================================
-# TABS
+# LOAD TOP 10 HISTORY
 # ==========================================
 
-tab_dashboard, tab_original, tab_sweep, tab_ipo = st.tabs([
-    "📊 Dashboard",
-    "📈 Original V8.2 Scanner",
-    "🪤 Liquidity Sweep (Top 10)",
-    "🚀 IPO RADAR"
-])
+def load_top10_history(limit=1000):
+
+    conn = get_connection()
+
+    df = pd.read_sql_query(
+        """
+        SELECT *
+        FROM top10_history
+        ORDER BY id DESC
+        LIMIT ?
+        """,
+        conn,
+        params=(limit,)
+    )
+
+    conn.close()
+
+    return df
 
 
 # ==========================================
 # ORIGINAL SCANNER TAB
 # ==========================================
 
-#==========================================
-#ORIGINAL SCANNER TAB - SIMPLE DASHBOARD
-#==========================================
-with tab_dashboard:
+tab_original, tab_sweep, tab_ipo, tab_performance, tab_tracking, tab_history = st.tabs([
 
-    st.subheader("📊 SIMPLE MARKET DASHBOARD")
+    "📊 Market Summary",
 
-# SCAN BUTTON
+    "🪤 Liquidity Sweep",
 
-if st.button(
-    "SCAN FULL NIFTY 500",
-    type="primary",
-    use_container_width=True
-):
+    "🚀 IPO Radar",
 
-    try:
+    "📈 Strategy Performance",
 
-        with st.spinner("Scanning NIFTY 500..."):
+    "📋 Trade Tracking",
 
-            (
-                df,
-                missing,
-                total,
-                retry_count,
-                raw_data_map
-            ) = scan_market()
+    "📅 Scan History"
 
-        st.session_state["scanner_data"] = df
-        st.session_state["missing_data"] = missing
-        st.session_state["universe_total"] = total
-        st.session_state["retry_count"] = retry_count
-        st.session_state["raw_data_map"] = raw_data_map
+])
 
-        save_history(df)
 
-        st.success("Scan completed successfully!")
+with tab_original:
 
-    except Exception as e:
+    st.subheader(
+        "📊 NIFTY 500 SMART STOCK SCANNER"
+    )
 
-        st.error(f"Scanner Error: {e}")
+    if st.button(
+        "🚀 SCAN FULL NIFTY 500",
+        type="primary",
+        use_container_width=True,
+        key="scan_full_nifty500"
+    ):
 
-# DASHBOARD DISPLAY
+        try:
 
-if "scanner_data" in st.session_state:
+            with st.spinner(
+                "Scanning NIFTY 500..."
+            ):
 
-    df = st.session_state["scanner_data"]
+                (
+                    df,
+                    missing,
+                    total,
+                    retry_count,
+                    raw_data_map
+                ) = scan_market()
 
-    missing = st.session_state["missing_data"]
+            scan_id = datetime.now().strftime(
+                "%Y%m%d_%H%M%S_%f"
+            )
 
-    total = st.session_state["universe_total"]
+            st.session_state["scanner_data"] = df
 
-    retry_count = st.session_state["retry_count"]
+            st.session_state["missing_data"] = missing
 
-    if not df.empty:
+            st.session_state["universe_total"] = total
+
+            st.session_state["retry_count"] = retry_count
+
+            st.session_state["raw_data_map"] = raw_data_map
+
+            st.session_state["current_scan_id"] = scan_id
+
+            if not df.empty:
+
+                save_scan_history(
+                    df,
+                    scan_id
+                )
+
+                register_buy_trades(
+                    df,
+                    scan_id
+                )
+
+                top10 = (
+
+                    df.sort_values(
+                        [
+                            "Smart Score",
+                            "Volume Ratio"
+                        ],
+                        ascending=[
+                            False,
+                            False
+                        ]
+                    )
+
+                    .head(10)
+
+                    .reset_index(drop=True)
+
+                )
+
+                save_top10_history(
+                    top10,
+                    scan_id
+                )
+
+            st.success(
+                "NIFTY 500 Scan Completed!"
+            )
+
+        except Exception as e:
+
+            st.error(
+                f"SCAN ERROR: {e}"
+            )
+
+    # ======================================
+    # DISPLAY RESULTS
+    # ======================================
+
+    if not st.session_state["scanner_data"].empty:
+
+        df = st.session_state["scanner_data"]
+
+        missing = st.session_state["missing_data"]
+
+        total = st.session_state.get(
+            "universe_total",
+            0
+        )
+
+        retry_count = st.session_state.get(
+            "retry_count",
+            0
+        )
 
         buy = df[
             df["Signal"].isin([
@@ -2025,79 +1460,122 @@ if "scanner_data" in st.session_state:
             ])
         ]
 
-        exits = df[
-            df["Signal"] == "EXIT"
-        ]
-
         watch = df[
             df["Signal"] == "WATCH"
         ]
 
+        exits = df[
+            df["Signal"] == "EXIT"
+        ]
+
+        avoid = df[
+            df["Signal"] == "AVOID"
+        ]
+
         top10 = (
+
             df.sort_values(
-                ["Smart Score", "Volume Ratio"],
-                ascending=[False, False]
+                [
+                    "Smart Score",
+                    "Volume Ratio"
+                ],
+                ascending=[
+                    False,
+                    False
+                ]
             )
+
             .head(10)
+
             .reset_index(drop=True)
+
         )
 
         # MARKET SUMMARY
 
-        st.divider()
+        st.subheader(
+            "📊 MARKET SUMMARY"
+        )
 
-        st.subheader("📈 MARKET SUMMARY")
+        a, b, c, d, e = st.columns(5)
 
-        a, b, c = st.columns(3)
+        a.metric(
+            "TOTAL STOCKS",
+            total
+        )
 
-        a.metric("TOTAL SCANNED", len(df))
+        b.metric(
+            "ANALYSED",
+            len(df)
+        )
 
-        b.metric("BUY SIGNALS", len(buy))
+        c.metric(
+            "BUY STOCKS",
+            len(buy)
+        )
 
-        c.metric("EXIT SIGNALS", len(exits))
+        d.metric(
+            "BREAKOUT",
+            len(breakout)
+        )
 
-        d, e, f = st.columns(3)
-
-        d.metric("TOP 10 STOCKS", len(top10))
-
-        e.metric("BREAKOUT STOCKS", len(breakout))
-
-        f.metric("WATCH STOCKS", len(watch))
-
-        # SCAN STATUS
-
-        st.divider()
-
-        st.subheader("SCAN STATUS")
+        e.metric(
+            "EXIT ALERT",
+            len(exits)
+        )
 
         x, y, z = st.columns(3)
 
-        x.metric("NIFTY 500 UNIVERSE", total)
+        x.metric(
+            "WATCH",
+            len(watch)
+        )
 
-        y.metric("MISSING STOCKS", len(missing))
+        y.metric(
+            "MISSING",
+            len(missing)
+        )
 
-        z.metric("RETRY SUCCESS", retry_count)
+        z.metric(
+            "RETRY SUCCESS",
+            retry_count
+        )
+
+        # SMART BUY
+
+        st.divider()
+
+        st.subheader(
+            "🟢 SMART BUY STOCKS"
+        )
+
+        if not buy.empty:
+
+            st.dataframe(
+                buy.sort_values(
+                    "Smart Score",
+                    ascending=False
+                ),
+                use_container_width=True,
+                hide_index=True
+            )
+
+        else:
+
+            st.info(
+                "હાલમાં કોઈ BUY Stock મળ્યો નથી."
+            )
 
         # TOP 10
 
         st.divider()
 
-        st.subheader("🏆 TOP 10 SMART RANKING")
+        st.subheader(
+            "🏆 TOP 10 SMART RANKING"
+        )
 
         st.dataframe(
             top10,
-            use_container_width=True,
-            hide_index=True
-        )
-
-        # BUY LIST
-
-        st.divider()
-
-        st.subheader("🟢 SMART BUY STOCKS")
-
-        st.dataframe(
-            buy,
             use_container_width=True,
             hide_index=True
         )
@@ -2106,7 +1584,9 @@ if "scanner_data" in st.session_state:
 
         st.divider()
 
-        st.subheader("🚀 BREAKOUT STOCKS")
+        st.subheader(
+            "🔵 BREAKOUT STOCKS"
+        )
 
         st.dataframe(
             breakout,
@@ -2118,7 +1598,9 @@ if "scanner_data" in st.session_state:
 
         st.divider()
 
-        st.subheader("🔴 EXIT ALERT")
+        st.subheader(
+            "🔴 EXIT ALERT"
+        )
 
         st.dataframe(
             exits,
@@ -2130,7 +1612,9 @@ if "scanner_data" in st.session_state:
 
         st.divider()
 
-        st.subheader("🟡 WATCH STOCKS")
+        st.subheader(
+            "🟡 WATCH STOCKS"
+        )
 
         st.dataframe(
             watch,
@@ -2138,60 +1622,802 @@ if "scanner_data" in st.session_state:
             hide_index=True
         )
 
-        # DOWNLOAD
+        # AVOID
 
         st.divider()
 
-        st.subheader("📥 DOWNLOAD REPORTS")
-
-        st.download_button(
-            "DOWNLOAD FULL REPORT",
-            df.to_csv(index=False).encode("utf-8-sig"),
-            "ANAND_V83_FULL.csv",
-            "text/csv"
+        st.subheader(
+            "⚪ AVOID STOCKS"
         )
 
-        st.download_button(
-            "DOWNLOAD TOP 10",
-            top10.to_csv(index=False).encode("utf-8-sig"),
-            "ANAND_V83_TOP10.csv",
-            "text/csv"
+        st.dataframe(
+            avoid,
+            use_container_width=True,
+            hide_index=True
         )
 
-        # HISTORY
+        # MISSING
 
         st.divider()
 
-        st.subheader("📅 DAILY SCAN HISTORY")
+        st.subheader(
+            "⚠️ MISSING STOCKS"
+        )
 
-        if os.path.exists(HISTORY_FILE):
+        st.dataframe(
+            missing,
+            use_container_width=True,
+            hide_index=True
+        )
 
-            history = pd.read_csv(HISTORY_FILE)
+        # DOWNLOAD FULL REPORT
 
-            st.dataframe(
-                history.tail(100),
-                use_container_width=True,
-                hide_index=True
+        st.download_button(
+            "📥 DOWNLOAD FULL REPORT",
+            df.to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+            "ANAND_V9_FULL_REPORT.csv",
+            "text/csv"
+        )
+
+        # DOWNLOAD TOP 10
+
+        st.download_button(
+            "📥 DOWNLOAD TOP 10",
+            top10.to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+            "ANAND_V9_TOP10.csv",
+            "text/csv"
+        )
+
+        # DOWNLOAD MISSING
+
+        st.download_button(
+            "📥 DOWNLOAD MISSING STOCKS",
+            missing.to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+            "ANAND_V9_MISSING.csv",
+            "text/csv"
+        )
+        # ==========================================
+# PART 3 - AUTOMATIC TRADE TRACKING
+# + TARGET / STOP LOSS MONITORING
+# ==========================================
+
+# ==========================================
+# UPDATE TRADE PERFORMANCE
+# ==========================================
+
+def update_trade_performance():
+
+    conn = get_connection()
+
+    trades = pd.read_sql_query(
+        """
+        SELECT *
+        FROM trades
+        WHERE trade_status IN ('ACTIVE', 'TARGET 1 HIT')
+        """,
+        conn
+    )
+
+    if trades.empty:
+
+        conn.close()
+
+        return
+
+    progress = st.progress(0)
+
+    status = st.empty()
+
+    total = len(trades)
+
+    for index, trade in trades.iterrows():
+
+        symbol = str(trade["stock"])
+
+        ticker = symbol
+
+        if not ticker.endswith(".NS"):
+
+            ticker += ".NS"
+
+        try:
+
+            data = yf.download(
+                ticker,
+                period="2y",
+                interval="1d",
+                auto_adjust=True,
+                progress=False,
+                threads=False,
+                timeout=25
             )
 
-            st.download_button(
-                "DOWNLOAD COMPLETE HISTORY",
-                history.to_csv(index=False).encode("utf-8-sig"),
-                "ANAND_SCAN_HISTORY.csv",
-                "text/csv"
+            if data is None or data.empty:
+
+                continue
+
+            if isinstance(data.columns, pd.MultiIndex):
+
+                data.columns = (
+                    data.columns.get_level_values(0)
+                )
+
+            required = [
+                "High",
+                "Low",
+                "Close"
+            ]
+
+            if not all(
+                col in data.columns
+                for col in required
+            ):
+
+                continue
+
+            data = data.dropna(
+                subset=required
             )
+
+            entry_date = pd.to_datetime(
+                trade["scan_date"]
+            ).date()
+
+            # Ignore entry-day candles.
+            # Entry is assumed at the scan closing price.
+
+            data = data[
+                pd.to_datetime(data.index).date
+                > entry_date
+            ]
+
+            if data.empty:
+
+                continue
+
+            entry = float(
+                trade["entry_price"]
+            )
+
+            stop = float(
+                trade["stop_loss"]
+            )
+
+            target1 = float(
+                trade["target1"]
+            )
+
+            target2 = float(
+                trade["target2"]
+            )
+
+            highest = float(
+                trade["highest_price"]
+            )
+
+            lowest = float(
+                trade["lowest_price"]
+            )
+
+            current_status = str(
+                trade["trade_status"]
+            )
+
+            exit_price = trade["exit_price"]
+
+            actual_return = trade["actual_return"]
+
+            outcome = trade["outcome"]
+
+            exit_date = trade["exit_date"]
+
+            for candle_date, candle in data.iterrows():
+
+                candle_high = float(
+                    candle["High"]
+                )
+
+                candle_low = float(
+                    candle["Low"]
+                )
+
+                candle_close = float(
+                    candle["Close"]
+                )
+
+                highest = max(
+                    highest,
+                    candle_high
+                )
+
+                lowest = min(
+                    lowest,
+                    candle_low
+                )
+
+                stop_hit = (
+                    candle_low <= stop
+                )
+
+                target1_hit = (
+                    candle_high >= target1
+                )
+
+                target2_hit = (
+                    candle_high >= target2
+                )
+
+                # BOTH TARGET AND STOP IN SAME CANDLE
+
+                if stop_hit and (
+                    target1_hit or target2_hit
+                ):
+
+                    current_status = "AMBIGUOUS"
+
+                    outcome = "AMBIGUOUS"
+
+                    exit_price = None
+
+                    actual_return = None
+
+                    exit_date = str(
+                        candle_date.date()
+                    )
+
+                    break
+
+                # STOP LOSS
+
+                if stop_hit:
+
+                    current_status = "STOP LOSS HIT"
+
+                    outcome = "LOSS"
+
+                    exit_price = stop
+
+                    actual_return = (
+                        (stop - entry) / entry
+                    ) * 100
+
+                    exit_date = str(
+                        candle_date.date()
+                    )
+
+                    break
+
+                # TARGET 2
+
+                if target2_hit:
+
+                    current_status = "TARGET 2 HIT"
+
+                    outcome = "WIN"
+
+                    exit_price = target2
+
+                    actual_return = (
+                        (target2 - entry) / entry
+                    ) * 100
+
+                    exit_date = str(
+                        candle_date.date()
+                    )
+
+                    break
+
+                # TARGET 1
+
+                if target1_hit:
+
+                    current_status = "TARGET 1 HIT"
+
+                    outcome = "PARTIAL WIN"
+
+            # UPDATE DATABASE
+
+            last_checked = datetime.now().strftime(
+                "%Y-%m-%d %H:%M:%S"
+            )
+
+            conn.execute(
+                """
+                UPDATE trades
+
+                SET
+
+                    highest_price = ?,
+
+                    lowest_price = ?,
+
+                    trade_status = ?,
+
+                    exit_price = ?,
+
+                    actual_return = ?,
+
+                    outcome = ?,
+
+                    exit_date = ?,
+
+                    last_checked = ?
+
+                WHERE trade_id = ?
+                """,
+                (
+
+                    highest,
+
+                    lowest,
+
+                    current_status,
+
+                    exit_price,
+
+                    actual_return,
+
+                    outcome,
+
+                    exit_date,
+
+                    last_checked,
+
+                    trade["trade_id"]
+
+                )
+            )
+
+            # SAVE FINAL PERFORMANCE
+
+            if current_status in [
+                "TARGET 2 HIT",
+                "STOP LOSS HIT"
+            ]:
+
+                conn.execute(
+                    """
+                    INSERT INTO performance_log (
+
+                        trade_id,
+
+                        stock,
+
+                        entry_price,
+
+                        exit_price,
+
+                        actual_return,
+
+                        outcome,
+
+                        recorded_date
+
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT DO NOTHING
+                    """,
+                    (
+
+                        trade["trade_id"],
+
+                        symbol,
+
+                        entry,
+
+                        exit_price,
+
+                        actual_return,
+
+                        outcome,
+
+                        last_checked
+
+                    )
+                )
+
+            elif current_status == "AMBIGUOUS":
+
+                conn.execute(
+                    """
+                    INSERT INTO performance_log (
+
+                        trade_id,
+
+                        stock,
+
+                        entry_price,
+
+                        exit_price,
+
+                        actual_return,
+
+                        outcome,
+
+                        recorded_date
+
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT DO NOTHING
+                    """,
+                    (
+
+                        trade["trade_id"],
+
+                        symbol,
+
+                        entry,
+
+                        None,
+
+                        None,
+
+                        "AMBIGUOUS",
+
+                        last_checked
+
+                    )
+                )
+
+            conn.commit()
+
+        except Exception:
+
+            continue
+
+        progress.progress(
+            (index + 1) / total
+        )
+
+        status.write(
+            f"Updating {index + 1}/{total}: {symbol}"
+        )
+
+        time.sleep(0.3)
+
+    progress.empty()
+
+    status.empty()
+
+    conn.close()
+
+
+# ==========================================
+# LOAD TRADE RECORDS
+# ==========================================
+
+def load_all_trades():
+
+    conn = get_connection()
+
+    df = pd.read_sql_query(
+        """
+        SELECT *
+        FROM trades
+        ORDER BY id DESC
+        """,
+        conn
+    )
+
+    conn.close()
+
+    return df
+
+
+# ==========================================
+# LOAD ACTIVE TRADES
+# ==========================================
+
+def load_active_trades():
+
+    conn = get_connection()
+
+    df = pd.read_sql_query(
+        """
+        SELECT *
+        FROM trades
+
+        WHERE trade_status IN (
+            'ACTIVE',
+            'TARGET 1 HIT'
+        )
+
+        ORDER BY scan_date DESC
+        """,
+        conn
+    )
+
+    conn.close()
+
+    return df
+
+
+# ==========================================
+# LOAD COMPLETED TRADES
+# ==========================================
+
+def load_completed_trades():
+
+    conn = get_connection()
+
+    df = pd.read_sql_query(
+        """
+        SELECT *
+        FROM trades
+
+        WHERE trade_status IN (
+            'TARGET 2 HIT',
+            'STOP LOSS HIT',
+            'AMBIGUOUS'
+        )
+
+        ORDER BY scan_date DESC
+        """,
+        conn
+    )
+
+    conn.close()
+
+    return df
+
+
+# ==========================================
+# LIQUIDITY SWEEP ANALYSIS
+# ==========================================
+
+def analyse_liquidity_sweep(
+    symbol,
+    data,
+    lookback_high=20,
+    near_52w_pct=0.05
+):
+
+    try:
+
+        if data is None or data.empty:
+
+            return None
+
+        required = [
+            "Close",
+            "High",
+            "Low",
+            "Volume"
+        ]
+
+        if not all(
+            col in data.columns
+            for col in required
+        ):
+
+            return None
+
+        data = data.dropna(
+            subset=[
+                "Close",
+                "High",
+                "Low"
+            ]
+        )
+
+        if len(data) < 252:
+
+            return None
+
+        close = data["Close"].astype(float)
+
+        high = data["High"].astype(float)
+
+        low = data["Low"].astype(float)
+
+        volume = (
+            data["Volume"]
+            .fillna(0)
+            .astype(float)
+        )
+
+        price = float(
+            close.iloc[-1]
+        )
+
+        prev_close = float(
+            close.iloc[-2]
+        )
+
+        high_recent = float(
+            high.tail(lookback_high).max()
+        )
+
+        high52 = float(
+            high.tail(252).max()
+        )
+
+        avg_volume = (
+            volume.rolling(20).mean().iloc[-1]
+        )
+
+        volume_ratio = (
+
+            float(
+                volume.iloc[-1] / avg_volume
+            )
+
+            if avg_volume > 0
+
+            else 0.0
+
+        )
+
+        failed_breakout = (
+
+            high_recent >= high52 * (
+                1 - near_52w_pct
+            )
+
+            and price < high_recent
+
+        )
+
+        ema20 = float(
+            close.ewm(
+                span=20,
+                adjust=False
+            ).mean().iloc[-1]
+        )
+
+        shakeout_dip = (
+
+            price < prev_close
+
+        ) or (
+
+            price < ema20
+
+        )
+
+        candle_range = max(
+            float(
+                high.iloc[-1] - low.iloc[-1]
+            ),
+            1e-9
+        )
+
+        lower_wick = max(
+            0.0,
+            min(
+                price,
+                prev_close
+            ) - float(low.iloc[-1])
+        )
+
+        wick_ratio = (
+            lower_wick / candle_range
+        )
+
+        dist_52w_pct = (
+
+            (
+                (high52 - price) / high52
+            ) * 100
+
+            if high52 > 0
+
+            else 999.0
+
+        )
+
+        near_52w = (
+            dist_52w_pct <= (
+                near_52w_pct * 100
+            )
+        )
+
+        support_1 = round(
+            float(
+                low.tail(10).min()
+            ),
+            2
+        )
+
+        support_2 = round(
+            float(
+                low.tail(30).min()
+            ),
+            2
+        )
+
+        reclaim_level = round(
+            high_recent,
+            2
+        )
+
+        projected_target = round(
+            reclaim_level * 1.075,
+            2
+        )
+
+        score = 0
+
+        if failed_breakout:
+
+            score += 35
+
+        if shakeout_dip:
+
+            score += 25
+
+        if near_52w:
+
+            score += 20
+
+        if volume_ratio >= 1.2:
+
+            score += 10
+
+        if wick_ratio >= 0.35:
+
+            score += 10
+
+        if score == 0:
+
+            return None
+
+        if price > reclaim_level:
+
+            setup_status = "Reclaimed Breakout"
+
+        elif failed_breakout and shakeout_dip:
+
+            setup_status = "Bear Trap / Sweep"
 
         else:
 
-            st.info("History will appear after scanning.")
+            setup_status = "Watch Shakeout"
 
-    else:
+        return {
 
-        st.warning("No valid stock data found.")
+            "Stock": symbol.replace(
+                ".NS",
+                ""
+            ),
 
-else:
+            "Setup": setup_status,
 
-    st.info("Please click SCAN FULL NIFTY 500 to start.")
+            "Price": round(price, 2),
+
+            "Support 1": support_1,
+
+            "Support 2": support_2,
+
+            "Reclaim Level": reclaim_level,
+
+            "Target (~7.5%)": projected_target,
+
+            "52W High": round(high52, 2),
+
+            "Dist 52W %": round(
+                dist_52w_pct,
+                2
+            ),
+
+            "Volume Ratio": round(
+                volume_ratio,
+                2
+            ),
+
+            "Sweep Score": score
+
+        }
+
+    except Exception:
+
+        return None
 
 
 # ==========================================
@@ -2201,11 +2427,11 @@ else:
 with tab_sweep:
 
     st.subheader(
-        "🪤 LIQUIDITY SWEEP / BEAR TRAP — TOP 10"
+        "🪤 LIQUIDITY SWEEP / BEAR TRAP"
     )
 
     st.caption(
-        "52W High ની નજીક failed breakout / pullback પછી reclaim થતા સ્ટોક્સ."
+        "52W High Failed Breakout / Pullback Analysis"
     )
 
     c1, c2 = st.columns(2)
@@ -2234,7 +2460,7 @@ with tab_sweep:
     if not raw_map:
 
         st.info(
-            "પહેલા Original Scannerમાં Scan ચલાવો."
+            "પહેલા Market Summary માં Scan ચલાવો."
         )
 
     else:
@@ -2246,8 +2472,8 @@ with tab_sweep:
             row = analyse_liquidity_sweep(
                 sym,
                 sym_df,
-                lookback_high=lookback_high,
-                near_52w_pct=near_52w_pct
+                lookback_high,
+                near_52w_pct
             )
 
             if row:
@@ -2256,14 +2482,20 @@ with tab_sweep:
 
         if sweep_rows:
 
+            sweep_df = pd.DataFrame(
+                sweep_rows
+            )
+
             sweep_df = (
-                pd.DataFrame(sweep_rows)
-                .sort_values(
+                sweep_df.sort_values(
                     [
                         "Sweep Score",
                         "Volume Ratio"
                     ],
-                    ascending=[False, False]
+                    ascending=[
+                        False,
+                        False
+                    ]
                 )
                 .head(10)
                 .reset_index(drop=True)
@@ -2276,433 +2508,1697 @@ with tab_sweep:
             )
 
             st.download_button(
-                "DOWNLOAD TOP 10 LIQUIDITY SWEEP",
+                "DOWNLOAD LIQUIDITY SWEEP TOP 10",
                 sweep_df.to_csv(
                     index=False
                 ).encode("utf-8-sig"),
-                "ANAND_V82_LIQUIDITY_SWEEP_TOP10.csv",
+                "ANAND_V9_LIQUIDITY_SWEEP.csv",
                 "text/csv"
             )
 
         else:
 
             st.warning(
-                "હાલના filters મુજબ કોઈ Liquidity Sweep candidate મળ્યો નથી."
+                "હાલના Filters મુજબ કોઈ Candidate મળ્યો નથી."
             )
 
 
 # ==========================================
-# IPO RADAR TAB
+# PART 3 COMPLETED
+# ==========================================
+# ==========================================
+# ANAND STOCK SCANNER PRO V9.0
+# PART 4 - STRATEGY PERFORMANCE DASHBOARD
 # ==========================================
 
-with tab_ipo:
 
-    st.title("🚀 IPO RADAR")
+# ==========================================
+# LOAD ALL PERFORMANCE DATA
+# ==========================================
 
-    st.info(
-        "NEW LISTED IPO | LIVE MOMENTUM | "
-        "VWAP | VOLUME | BREAKOUT"
+def get_strategy_performance():
+
+    conn = get_connection()
+
+    trades = pd.read_sql_query(
+        """
+        SELECT *
+        FROM trades
+        ORDER BY id DESC
+        """,
+        conn
+    )
+
+    conn.close()
+
+    if trades.empty:
+        return trades
+
+    return trades
+
+
+# ==========================================
+# CALCULATE PERFORMANCE METRICS
+# ==========================================
+
+def calculate_performance_metrics(df):
+
+    if df is None or df.empty:
+
+        return {
+            "total": 0,
+            "target1": 0,
+            "target2": 0,
+            "stoploss": 0,
+            "active": 0,
+            "ambiguous": 0,
+            "win_rate": 0,
+            "average_return": 0,
+            "total_return": 0
+        }
+
+    total = len(df)
+
+    target1 = len(
+        df[
+            df["trade_status"].isin([
+                "TARGET 1 HIT",
+                "TARGET 2 HIT"
+            ])
+        ]
+    )
+
+    target2 = len(
+        df[
+            df["trade_status"] == "TARGET 2 HIT"
+        ]
+    )
+
+    stoploss = len(
+        df[
+            df["trade_status"] == "STOP LOSS HIT"
+        ]
+    )
+
+    active = len(
+        df[
+            df["trade_status"].isin([
+                "ACTIVE",
+                "TARGET 1 HIT"
+            ])
+        ]
+    )
+
+    ambiguous = len(
+        df[
+            df["trade_status"] == "AMBIGUOUS"
+        ]
+    )
+
+    completed = df[
+        df["trade_status"].isin([
+            "TARGET 2 HIT",
+            "STOP LOSS HIT"
+        ])
+    ].copy()
+
+    completed["actual_return"] = pd.to_numeric(
+        completed["actual_return"],
+        errors="coerce"
+    )
+
+    completed = completed.dropna(
+        subset=["actual_return"]
+    )
+
+    wins = len(
+        completed[
+            completed["trade_status"] == "TARGET 2 HIT"
+        ]
+    )
+
+    losses = len(
+        completed[
+            completed["trade_status"] == "STOP LOSS HIT"
+        ]
+    )
+
+    decided = wins + losses
+
+    win_rate = (
+        (wins / decided) * 100
+        if decided > 0
+        else 0
+    )
+
+    average_return = (
+        completed["actual_return"].mean()
+        if not completed.empty
+        else 0
+    )
+
+    total_return = (
+        completed["actual_return"].sum()
+        if not completed.empty
+        else 0
+    )
+
+    return {
+
+        "total": total,
+
+        "target1": target1,
+
+        "target2": target2,
+
+        "stoploss": stoploss,
+
+        "active": active,
+
+        "ambiguous": ambiguous,
+
+        "win_rate": win_rate,
+
+        "average_return": average_return,
+
+        "total_return": total_return
+
+    }
+
+
+# ==========================================
+# TOP 10 PERFORMANCE
+# ==========================================
+
+def get_top10_performance():
+
+    conn = get_connection()
+
+    query = """
+        SELECT
+
+            h.stock,
+
+            h.scan_id,
+
+            h.scan_date,
+
+            h.rank,
+
+            h.smart_score,
+
+            h.price,
+
+            h.rsi,
+
+            h.volume_ratio,
+
+            t.trade_status,
+
+            t.actual_return,
+
+            t.exit_price
+
+        FROM top10_history h
+
+        LEFT JOIN trades t
+
+        ON h.scan_id = t.scan_id
+
+        AND h.stock = t.stock
+
+        ORDER BY h.id DESC
+    """
+
+    df = pd.read_sql_query(
+        query,
+        conn
+    )
+
+    conn.close()
+
+    return df
+
+
+# ==========================================
+# FLUOROCHEM COMPARISON
+# ==========================================
+
+def get_fluorochem_comparison():
+
+    conn = get_connection()
+
+    query = """
+        SELECT
+
+            h.stock,
+
+            h.scan_date,
+
+            h.price,
+
+            h.rsi,
+
+            h.volume_ratio,
+
+            h.trend_score,
+
+            h.breakout_score,
+
+            h.ema_score,
+
+            h.smart_score,
+
+            h.signal,
+
+            t.trade_status,
+
+            t.entry_price,
+
+            t.exit_price,
+
+            t.actual_return
+
+        FROM scan_history h
+
+        LEFT JOIN trades t
+
+        ON h.scan_id = t.scan_id
+
+        AND h.stock = t.stock
+
+        WHERE h.stock = 'FLUOROCHEM'
+
+        ORDER BY h.id DESC
+    """
+
+    df = pd.read_sql_query(
+        query,
+        conn
+    )
+
+    conn.close()
+
+    return df
+
+
+# ==========================================
+# TOP 10 PERFORMANCE SUMMARY
+# ==========================================
+
+def calculate_top10_metrics(df):
+
+    if df is None or df.empty:
+
+        return {
+            "total": 0,
+            "target1": 0,
+            "target2": 0,
+            "stoploss": 0,
+            "active": 0,
+            "ambiguous": 0
+        }
+
+    total = len(df)
+
+    target1 = len(
+        df[
+            df["trade_status"].isin([
+                "TARGET 1 HIT",
+                "TARGET 2 HIT"
+            ])
+        ]
+    )
+
+    target2 = len(
+        df[
+            df["trade_status"] == "TARGET 2 HIT"
+        ]
+    )
+
+    stoploss = len(
+        df[
+            df["trade_status"] == "STOP LOSS HIT"
+        ]
+    )
+
+    active = len(
+        df[
+            df["trade_status"].isin([
+                "ACTIVE",
+                "TARGET 1 HIT"
+            ])
+        ]
+    )
+
+    ambiguous = len(
+        df[
+            df["trade_status"] == "AMBIGUOUS"
+        ]
+    )
+
+    return {
+
+        "total": total,
+
+        "target1": target1,
+
+        "target2": target2,
+
+        "stoploss": stoploss,
+
+        "active": active,
+
+        "ambiguous": ambiguous
+
+    }
+
+
+# ==========================================
+# STRATEGY PERFORMANCE TAB
+# ==========================================
+
+with tab_performance:
+
+    st.subheader(
+        "📈 STRATEGY PERFORMANCE DASHBOARD"
     )
 
     st.caption(
-        "IPOની વિગતો ઉમેરો અને Listing પછીના "
-        "Price Actionનું વિશ્લેષણ કરો."
+        "Automatic BUY Strategy Performance Analysis"
     )
 
-    # ======================================
-    # ADD IPO
-    # ======================================
-
-    st.subheader("➕ ADD NEW LISTED IPO")
-
-    with st.form("add_ipo_form"):
-
-        col1, col2, col3 = st.columns(3)
-
-        ipo_symbol = col1.text_input(
-            "NSE Symbol",
-            placeholder="Example: ABC"
-        )
-
-        ipo_issue_price = col2.number_input(
-            "Issue Price",
-            min_value=0.01,
-            value=100.0,
-            step=1.0
-        )
-
-        ipo_listing_date = col3.date_input(
-            "Listing Date",
-            value=date.today()
-        )
-
-        add_ipo = st.form_submit_button(
-            "ADD IPO",
-            use_container_width=True
-        )
-
-        if add_ipo:
-
-            if not ipo_symbol.strip():
-
-                st.error("IPO Symbol જરૂરી છે.")
-
-            else:
-
-                watchlist = load_ipo_watchlist()
-
-                new_row = pd.DataFrame([{
-
-                    "Symbol": ipo_symbol.strip().upper(),
-
-                    "Issue Price": ipo_issue_price,
-
-                    "Listing Date": str(ipo_listing_date)
-
-                }])
-
-                watchlist = watchlist[
-                    watchlist["Symbol"].astype(str).str.upper()
-                    != ipo_symbol.strip().upper()
-                ]
-
-                watchlist = pd.concat(
-                    [watchlist, new_row],
-                    ignore_index=True
-                )
-
-                save_ipo_watchlist(watchlist)
-
-                st.success(
-                    f"{ipo_symbol.upper()} IPO ઉમેરાયો."
-                )
-
-                st.rerun()
-
     st.divider()
 
-# IPO WATCHLIST
-# ======================================
-
-st.subheader("📋 IPO WATCHLIST")
-
-ipo_list = load_ipo_watchlist()
-
-if ipo_list.empty:
-
-    st.warning("હજુ કોઈ IPO ઉમેરાયેલો નથી.")
-
-else:
-
-    st.dataframe(
-        ipo_list,
-        use_container_width=True,
-        hide_index=True
-    )
-
-    # ==================================
-    # DELETE INDIVIDUAL IPO
-    # ==================================
-
-    st.subheader("🗑️ DELETE INDIVIDUAL IPO")
-
-    for index, row in ipo_list.iterrows():
-
-        col1, col2, col3 = st.columns([3, 2, 1])
-
-        col1.write(f"**{row['Symbol']}**")
-
-        col2.write(
-            f"Issue Price: ₹{row['Issue Price']}"
-        )
-
-        if col3.button(
-            "DELETE",
-            key=f"delete_ipo_{index}_{row['Symbol']}",
-            use_container_width=True
-        ):
-
-            updated_list = (
-                ipo_list.drop(index)
-                .reset_index(drop=True)
-            )
-
-            save_ipo_watchlist(updated_list)
-
-            st.session_state.pop(
-                "ipo_results",
-                None
-            )
-
-            st.success(
-                f"{row['Symbol']} deleted successfully!"
-            )
-
-            st.rerun()
-
-    st.divider()
-
-    # ==================================
-    # DELETE ALL IPO
-    # ==================================
+    # ======================================
+    # UPDATE PERFORMANCE BUTTON
+    # ======================================
 
     if st.button(
-        "🗑️ DELETE ALL IPO WATCHLIST",
-        key="delete_all_ipo_button"
-    ):
-
-        save_ipo_watchlist(
-            pd.DataFrame(
-                columns=[
-                    "Symbol",
-                    "Issue Price",
-                    "Listing Date"
-                ]
-            )
-        )
-
-        st.session_state.pop(
-            "ipo_results",
-            None
-        )
-
-        st.rerun()
-
-    st.divider()
-    # ==================================
-    # SCAN ALL IPOs
-    # ==================================
-
-    if st.button(
-        "🚀 SCAN ALL IPOs",
+        "🔄 UPDATE ALL TRADE PERFORMANCE",
         type="primary",
         use_container_width=True,
-        key="scan_all_ipos_button"
+        key="update_strategy_performance"
     ):
 
-        ipo_results = []
+        try:
 
-        progress = st.progress(0)
+            with st.spinner(
+                "Updating historical stock prices..."
+            ):
 
-        status = st.empty()
+                update_trade_performance()
 
-        total_ipo = len(ipo_list)
-
-        for index, row in ipo_list.iterrows():
-
-            status.write(
-                f"Analysing {row['Symbol']}..."
+            st.success(
+                "Trade Performance Updated Successfully!"
             )
 
-            result = analyse_ipo(
-                str(row["Symbol"]),
-                float(row["Issue Price"]),
-                str(row["Listing Date"])
+        except Exception as e:
+
+            st.error(
+                f"Performance Update Error: {e}"
             )
 
-            if result:
-                ipo_results.append(result)
+    st.divider()
 
-            progress.progress(
-                (index + 1) / total_ipo
-            )
+    # ======================================
+    # ALL BUY PERFORMANCE
+    # ======================================
 
-            time.sleep(0.3)
+    st.subheader(
+        "A. ALL BUY PERFORMANCE"
+    )
 
-        progress.empty()
+    performance_df = get_strategy_performance()
 
-        status.empty()
+    metrics = calculate_performance_metrics(
+        performance_df
+    )
 
-        result_df = pd.DataFrame(
-            ipo_results
+    c1, c2, c3, c4 = st.columns(4)
+
+    c1.metric(
+        "TOTAL BUY STOCKS",
+        metrics["total"]
+    )
+
+    c2.metric(
+        "TARGET 1 HIT",
+        metrics["target1"]
+    )
+
+    c3.metric(
+        "TARGET 2 HIT",
+        metrics["target2"]
+    )
+
+    c4.metric(
+        "STOP LOSS HIT",
+        metrics["stoploss"]
+    )
+
+    c5, c6, c7, c8 = st.columns(4)
+
+    c5.metric(
+        "ACTIVE TRADES",
+        metrics["active"]
+    )
+
+    c6.metric(
+        "AMBIGUOUS",
+        metrics["ambiguous"]
+    )
+
+    c7.metric(
+        "WIN RATE",
+        f"{metrics['win_rate']:.2f}%"
+    )
+
+    c8.metric(
+        "AVERAGE RETURN",
+        f"{metrics['average_return']:.2f}%"
+    )
+
+    st.metric(
+        "TOTAL PROFIT / LOSS (SUM OF TRADE RETURNS)",
+        f"{metrics['total_return']:.2f}%"
+    )
+
+    st.caption(
+        "Win Rate = Target 2 Hits / "
+        "(Target 2 Hits + Stop Loss Hits). "
+        "Ambiguous અને Active Trades ગણતરીમાં સામેલ નથી."
+    )
+
+    st.divider()
+
+    # ======================================
+    # TOP 10 PERFORMANCE
+    # ======================================
+
+    st.subheader(
+        "B. TOP 10 PERFORMANCE"
+    )
+
+    top10_df = get_top10_performance()
+
+    top_metrics = calculate_top10_metrics(
+        top10_df
+    )
+
+    t1, t2, t3, t4, t5, t6 = st.columns(6)
+
+    t1.metric(
+        "TOTAL",
+        top_metrics["total"]
+    )
+
+    t2.metric(
+        "TARGET 1",
+        top_metrics["target1"]
+    )
+
+    t3.metric(
+        "TARGET 2",
+        top_metrics["target2"]
+    )
+
+    t4.metric(
+        "STOP LOSS",
+        top_metrics["stoploss"]
+    )
+
+    t5.metric(
+        "ACTIVE",
+        top_metrics["active"]
+    )
+
+    t6.metric(
+        "AMBIGUOUS",
+        top_metrics["ambiguous"]
+    )
+
+    if not top10_df.empty:
+
+        display_top10 = top10_df.copy()
+
+        display_top10["trade_status"] = (
+            display_top10["trade_status"]
+            .fillna("NOT REGISTERED")
         )
 
-        st.session_state["ipo_results"] = result_df
-
-        st.success("IPO Scan Completed!")
-
-        st.rerun()
-
-# ==================================
-# DISPLAY IPO RESULTS
-# ==================================
-
-if "ipo_results" in st.session_state:
-
-    result_df = st.session_state["ipo_results"]
-
-    if not result_df.empty:
-
-        st.divider()
-
-        st.subheader("🏆 IPO MOMENTUM RESULTS")
-
-        if "Score" in result_df.columns:
-
-            valid_results = result_df[
-                result_df["Score"].notna()
-            ].copy()
-
-            valid_results = valid_results.sort_values(
-                "Score",
-                ascending=False
-            )
-
-        else:
-
-            valid_results = result_df.copy()
-
         st.dataframe(
-            valid_results,
+            display_top10,
             use_container_width=True,
             hide_index=True
         )
 
-        # ==================================
-        # BEST IPO CANDIDATE
-        # ==================================
-
-        if "Score" in result_df.columns:
-
-            candidates = result_df[
-                result_df["Score"].notna()
-                & result_df["Signal"].isin([
-                    "STRONG BUY WATCH",
-                    "BUY WATCH"
-                ])
-            ]
-
-            st.divider()
-
-            st.subheader(
-                "⭐ TODAY'S BEST IPO CANDIDATES"
-            )
-
-            if not candidates.empty:
-
-                best = candidates.sort_values(
-                    "Score",
-                    ascending=False
-                ).iloc[0]
-
-                st.success(
-                    f"BEST CANDIDATE: {best['IPO']} | "
-                    f"Score: {best['Score']}/100"
-                )
-
-                a, b, c, d = st.columns(4)
-
-                a.metric(
-                    "Current Price",
-                    best["Current Price"]
-                )
-
-                b.metric(
-                    "Entry",
-                    best["Entry"]
-                )
-
-                c.metric(
-                    "Stop Loss",
-                    best["Stop Loss"]
-                )
-
-                d.metric(
-                    "Target 1",
-                    best["Target 1"]
-                )
-
-            else:
-
-                st.warning(
-                    "હાલમાં કોઈ મજબૂત BUY WATCH ઉમેદવાર મળ્યો નથી."
-                )
-
-        # ==================================
-        # SHORT TERM
-        # ==================================
-
-        st.divider()
-
-        st.subheader(
-            "⚡ SHORT TERM OPPORTUNITY (5–7 DAYS)"
-        )
-
-        if "Short Term" in result_df.columns:
-
-            short_df = result_df[
-                result_df["Short Term"].isin([
-                    "STRONG",
-                    "MODERATE"
-                ])
-            ]
-
-            st.dataframe(
-                short_df,
-                use_container_width=True,
-                hide_index=True
-            )
-
-        # ==================================
-        # SWING
-        # ==================================
-
-        st.divider()
-
-        st.subheader(
-            "📈 SWING OPPORTUNITY (15–30 DAYS)"
-        )
-
-        if "Swing" in result_df.columns:
-
-            swing_df = result_df[
-                result_df["Swing"].isin([
-                    "STRONG",
-                    "WATCH"
-                ])
-            ]
-
-            st.dataframe(
-                swing_df,
-                use_container_width=True,
-                hide_index=True
-            )
-
-        # ==================================
-        # DOWNLOAD
-        # ==================================
-
         st.download_button(
-            "DOWNLOAD IPO RADAR REPORT",
-            result_df.to_csv(
+            "📥 DOWNLOAD TOP 10 PERFORMANCE",
+            display_top10.to_csv(
                 index=False
             ).encode("utf-8-sig"),
-            "ANAND_IPO_RADAR.csv",
+            "ANAND_V9_TOP10_PERFORMANCE.csv",
             "text/csv"
         )
 
     else:
 
-        st.warning("No IPO results available.")
+        st.info(
+            "Top 10 History ઉપલબ્ધ નથી."
+        )
 
-st.divider()
+    st.divider()
 
-st.warning(
-    "મહત્ત્વપૂર્ણ: yfinanceનું Intraday Data "
-    "વાસ્તવિક સમયનું હોવાની ખાતરી નથી. "
-    "Data Status તપાસ્યા વગર ટ્રેડિંગ નિર્ણય ન લો. "
-    "Delivery Data અહીં ઉપલબ્ધ નથી."
-)
+    # ======================================
+    # FLUOROCHEM BENCHMARK
+    # ======================================
 
+    st.subheader(
+        "C. FLUOROCHEM BENCHMARK COMPARISON"
+    )
 
+    st.caption(
+        "FLUOROCHEM અને અન્ય BUY Stocks ની "
+        "સમાન Strategy દ્વારા સરખામણી."
+    )
+
+    fluoro_df = get_fluorochem_comparison()
+
+    if not fluoro_df.empty:
+
+        st.success(
+            "FLUOROCHEM Historical Records Found"
+        )
+
+        latest_fluoro = fluoro_df.iloc[0]
+
+        f1, f2, f3, f4 = st.columns(4)
+
+        f1.metric(
+            "SMART SCORE",
+            int(latest_fluoro["smart_score"])
+        )
+
+        f2.metric(
+            "RSI",
+            round(float(latest_fluoro["rsi"]), 2)
+        )
+
+        f3.metric(
+            "VOLUME RATIO",
+            round(
+                float(latest_fluoro["volume_ratio"]),
+                2
+            )
+        )
+
+        f4.metric(
+            "SIGNAL",
+            str(latest_fluoro["signal"])
+        )
+
+        st.dataframe(
+            fluoro_df,
+            use_container_width=True,
+            hide_index=True
+        )
+
+    else:
+
+        st.info(
+            "FLUOROCHEM નો BUY અથવા Scan History "
+            "હાલમાં ઉપલબ્ધ નથી. આગામી Scan પછી "
+            "આ વિભાગમાં રેકોર્ડ દેખાશે."
+        )
+
+    st.divider()
+
+    # ======================================
+    # BUY STOCK ACTUAL PERFORMANCE
+    # ======================================
+
+    st.subheader(
+        "D. ALL BUY STOCK ACTUAL PERFORMANCE"
+    )
+
+    if not performance_df.empty:
+
+        actual_df = performance_df.copy()
+
+        actual_df = actual_df[
+            actual_df["trade_status"].isin([
+                "TARGET 2 HIT",
+                "STOP LOSS HIT",
+                "TARGET 1 HIT",
+                "AMBIGUOUS",
+                "ACTIVE"
+            ])
+        ]
+
+        columns_to_show = [
+
+            "scan_date",
+
+            "stock",
+
+            "entry_price",
+
+            "stop_loss",
+
+            "target1",
+
+            "target2",
+
+            "smart_score",
+
+            "trade_status",
+
+            "highest_price",
+
+            "lowest_price",
+
+            "exit_price",
+
+            "actual_return",
+
+            "outcome"
+
+        ]
+
+        actual_df = actual_df[
+            columns_to_show
+        ]
+
+        st.dataframe(
+            actual_df,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.download_button(
+            "📥 DOWNLOAD ALL BUY PERFORMANCE",
+            actual_df.to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+            "ANAND_V9_ALL_BUY_PERFORMANCE.csv",
+            "text/csv"
+        )
+
+    else:
+
+        st.info(
+            "હજુ કોઈ BUY Trade Record ઉપલબ્ધ નથી."
+        )
 
 
 # ==========================================
-# FOOTER
+# PART 4 COMPLETED
 # ==========================================
+# =====================================================
+# ANAND STOCK SCANNER PRO V9.0
+# PART 5 - COMPLETE IPO RADAR SYSTEM
+# =====================================================
 
-st.caption(
-    "ANAND STOCK SCANNER PRO V8.3 | "
-    "Technical Screening Only | "
-    "IPO RADAR"
-)
+
+# =====================================================
+# IPO DATABASE FUNCTIONS
+# =====================================================
+
+def load_ipo_watchlist():
+
+    conn = get_connection()
+
+    df = pd.read_sql_query(
+        """
+        SELECT *
+        FROM ipo_watchlist
+        ORDER BY id DESC
+        """,
+        conn
+    )
+
+    conn.close()
+
+    return df
+
+
+# =====================================================
+# ADD NEW IPO
+# =====================================================
+
+def add_new_ipo(symbol, issue_price, listing_date):
+
+    symbol = str(symbol).strip().upper()
+
+    if not symbol:
+        return False, "IPO Symbol જરૂરી છે."
+
+    if symbol.endswith(".NS"):
+        symbol = symbol[:-3]
+
+    try:
+
+        issue_price = float(issue_price)
+
+        if issue_price <= 0:
+            return False, "Issue Price યોગ્ય નથી."
+
+    except Exception:
+
+        return False, "Issue Price યોગ્ય નથી."
+
+    conn = get_connection()
+
+    try:
+
+        conn.execute(
+            """
+            INSERT INTO ipo_watchlist (
+                symbol,
+                issue_price,
+                listing_date
+            )
+            VALUES (?, ?, ?)
+            """,
+            (
+                symbol,
+                issue_price,
+                str(listing_date)
+            )
+        )
+
+        conn.commit()
+
+        return True, "IPO Successfully Added!"
+
+    except sqlite3.IntegrityError:
+
+        return False, "આ IPO પહેલેથી Watchlist માં છે."
+
+    except Exception as e:
+
+        return False, str(e)
+
+    finally:
+
+        conn.close()
+
+
+# =====================================================
+# DELETE INDIVIDUAL IPO
+# =====================================================
+
+def delete_ipo(symbol):
+
+    conn = get_connection()
+
+    conn.execute(
+        """
+        DELETE FROM ipo_watchlist
+        WHERE symbol = ?
+        """,
+        (symbol,)
+    )
+
+    conn.commit()
+
+    conn.close()
+
+
+# =====================================================
+# DELETE ALL IPO
+# =====================================================
+
+def delete_all_ipo():
+
+    conn = get_connection()
+
+    conn.execute(
+        "DELETE FROM ipo_watchlist"
+    )
+
+    conn.commit()
+
+    conn.close()
+
+
+# =====================================================
+# SAVE IPO SCAN RESULTS
+# =====================================================
+
+def save_ipo_results(df):
+
+    if df is None or df.empty:
+        return
+
+    conn = get_connection()
+
+    scan_date = datetime.now().strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
+
+    records = df.copy()
+
+    records["scan_date"] = scan_date
+
+    records = records.rename(
+        columns={
+
+            "Symbol": "symbol",
+
+            "Issue Price": "issue_price",
+
+            "Current Price": "current_price",
+
+            "VWAP": "vwap",
+
+            "Volume Ratio": "volume_ratio",
+
+            "RSI": "rsi",
+
+            "Momentum": "momentum",
+
+            "Score": "score",
+
+            "Signal": "signal"
+
+        }
+    )
+
+    columns = [
+
+        "scan_date",
+
+        "symbol",
+
+        "issue_price",
+
+        "current_price",
+
+        "vwap",
+
+        "volume_ratio",
+
+        "rsi",
+
+        "momentum",
+
+        "score",
+
+        "signal"
+
+    ]
+
+    records[columns].to_sql(
+        "ipo_results",
+        conn,
+        if_exists="append",
+        index=False
+    )
+
+    conn.close()
+
+
+# =====================================================
+# LOAD IPO HISTORY
+# =====================================================
+
+def load_ipo_history(limit=1000):
+
+    conn = get_connection()
+
+    df = pd.read_sql_query(
+        """
+        SELECT *
+        FROM ipo_results
+        ORDER BY id DESC
+        LIMIT ?
+        """,
+        conn,
+        params=(limit,)
+    )
+
+    conn.close()
+
+    return df
+
+
+# =====================================================
+# IPO TECHNICAL ANALYSIS
+# =====================================================
+
+def analyse_ipo(symbol, issue_price, data):
+
+    try:
+
+        if data is None or data.empty:
+            return None
+
+        required = [
+
+            "Open",
+
+            "High",
+
+            "Low",
+
+            "Close",
+
+            "Volume"
+
+        ]
+
+        if not all(
+            col in data.columns
+            for col in required
+        ):
+            return None
+
+        data = data.dropna(
+            subset=[
+                "High",
+                "Low",
+                "Close"
+            ]
+        )
+
+        if len(data) < 5:
+            return None
+
+        close = data["Close"].astype(float)
+
+        high = data["High"].astype(float)
+
+        low = data["Low"].astype(float)
+
+        volume = (
+            data["Volume"]
+            .fillna(0)
+            .astype(float)
+        )
+
+        price = float(close.iloc[-1])
+
+        # =====================================
+        # RSI
+        # =====================================
+
+        rsi_series = calculate_rsi(close)
+
+        rsi = float(rsi_series.iloc[-1])
+
+        if not np.isfinite(rsi):
+
+            rsi = 50.0
+
+        # =====================================
+        # VWAP
+        # =====================================
+
+        typical_price = (
+
+            data["High"].astype(float)
+
+            + data["Low"].astype(float)
+
+            + close
+
+        ) / 3
+
+        total_volume = volume.sum()
+
+        if total_volume > 0:
+
+            vwap = float(
+                (
+                    typical_price * volume
+                ).sum() / total_volume
+            )
+
+        else:
+
+            vwap = price
+
+        # =====================================
+        # VOLUME ANALYSIS
+        # =====================================
+
+        avg_volume = float(
+            volume.tail(20).mean()
+        )
+
+        current_volume = float(
+            volume.iloc[-1]
+        )
+
+        volume_ratio = (
+
+            current_volume / avg_volume
+
+            if avg_volume > 0
+
+            else 0
+
+        )
+
+        # =====================================
+        # MOMENTUM
+        # =====================================
+
+        previous_price = float(
+            close.iloc[-5]
+        )
+
+        momentum = (
+
+            (
+                (price - previous_price)
+                / previous_price
+            ) * 100
+
+            if previous_price > 0
+
+            else 0
+
+        )
+
+        # =====================================
+        # ISSUE PRICE PERFORMANCE
+        # =====================================
+
+        issue_gain = (
+
+            (
+                (price - issue_price)
+                / issue_price
+            ) * 100
+
+            if issue_price > 0
+
+            else 0
+
+        )
+
+        # =====================================
+        # IPO SCORE
+        # =====================================
+
+        score = 0
+
+        if price > vwap:
+
+            score += 25
+
+        if volume_ratio >= 2:
+
+            score += 20
+
+        elif volume_ratio >= 1.5:
+
+            score += 15
+
+        elif volume_ratio >= 1:
+
+            score += 10
+
+        if 50 <= rsi <= 70:
+
+            score += 20
+
+        elif 45 <= rsi < 50:
+
+            score += 10
+
+        if momentum >= 5:
+
+            score += 20
+
+        elif momentum >= 2:
+
+            score += 15
+
+        elif momentum > 0:
+
+            score += 10
+
+        if price > float(
+            close.ewm(
+                span=21,
+                adjust=False
+            ).mean().iloc[-1]
+        ):
+
+            score += 15
+
+        # =====================================
+        # SIGNAL
+        # =====================================
+
+        if (
+            score >= 75
+            and price > vwap
+            and momentum > 0
+        ):
+
+            signal = "STRONG"
+
+        elif (
+            score >= 55
+            and price > vwap
+        ):
+
+            signal = "POSITIVE"
+
+        elif score >= 35:
+
+            signal = "WATCH"
+
+        else:
+
+            signal = "WEAK"
+
+        # =====================================
+        # ENTRY / STOP LOSS / TARGETS
+        # =====================================
+
+        entry = price
+
+        recent_low = float(
+            low.tail(10).min()
+        )
+
+        stop_loss = max(
+            recent_low,
+            entry * 0.95
+        )
+
+        risk = entry - stop_loss
+
+        if risk <= 0:
+
+            stop_loss = entry * 0.95
+
+            risk = entry - stop_loss
+
+        target1 = entry + risk * 2
+
+        target2 = entry + risk * 3
+
+        return {
+
+            "Symbol": symbol,
+
+            "Issue Price": round(
+                issue_price,
+                2
+            ),
+
+            "Current Price": round(
+                price,
+                2
+            ),
+
+            "Issue Gain %": round(
+                issue_gain,
+                2
+            ),
+
+            "VWAP": round(
+                vwap,
+                2
+            ),
+
+            "Volume Ratio": round(
+                volume_ratio,
+                2
+            ),
+
+            "RSI": round(
+                rsi,
+                2
+            ),
+
+            "Momentum": round(
+                momentum,
+                2
+            ),
+
+            "Entry": round(
+                entry,
+                2
+            ),
+
+            "Stop Loss": round(
+                stop_loss,
+                2
+            ),
+
+            "Target 1": round(
+                target1,
+                2
+            ),
+
+            "Target 2": round(
+                target2,
+                2
+            ),
+
+            "Score": score,
+
+            "Signal": signal
+
+        }
+
+    except Exception:
+
+        return None
+
+
+# =====================================================
+# SCAN ALL IPO
+# =====================================================
+
+def scan_all_ipos():
+
+    watchlist = load_ipo_watchlist()
+
+    if watchlist.empty:
+
+        return pd.DataFrame()
+
+    results = []
+
+    progress = st.progress(0)
+
+    status = st.empty()
+
+    total = len(watchlist)
+
+    for index, row in watchlist.iterrows():
+
+        symbol = str(
+            row["symbol"]
+        )
+
+        ticker = symbol
+
+        if not ticker.endswith(".NS"):
+
+            ticker += ".NS"
+
+        issue_price = float(
+            row["issue_price"]
+        )
+
+        try:
+
+            data = yf.download(
+                ticker,
+                period="1y",
+                interval="1d",
+                auto_adjust=True,
+                progress=False,
+                threads=False,
+                timeout=25
+            )
+
+            if data is not None and not data.empty:
+
+                if isinstance(
+                    data.columns,
+                    pd.MultiIndex
+                ):
+
+                    data.columns = (
+                        data.columns.get_level_values(0)
+                    )
+
+                result = analyse_ipo(
+                    symbol,
+                    issue_price,
+                    data
+                )
+
+                if result:
+
+                    results.append(result)
+
+        except Exception:
+            pass
+
+        progress.progress(
+            (index + 1) / total
+        )
+
+        status.write(
+            f"Scanning IPO {index + 1}/{total}: {symbol}"
+        )
+
+        time.sleep(0.3)
+
+    progress.empty()
+
+    status.empty()
+
+    result_df = pd.DataFrame(results)
+
+    if not result_df.empty:
+
+        result_df = result_df.sort_values(
+            [
+                "Score",
+                "Momentum"
+            ],
+            ascending=[
+                False,
+                False
+            ]
+        ).reset_index(drop=True)
+
+        save_ipo_results(
+            result_df
+        )
+
+    return result_df
+
+
+# =====================================================
+# IPO RADAR TAB
+# =====================================================
+
+with tab_ipo:
+
+    st.subheader(
+        "🚀 IPO RADAR - COMPLETE ANALYSIS"
+    )
+
+    st.caption(
+        "IPO Watchlist | Momentum | VWAP | "
+        "Volume | RSI | Entry | Targets"
+    )
+
+    st.divider()
+
+    # =====================================
+    # ADD NEW IPO
+    # =====================================
+
+    st.subheader(
+        "➕ ADD NEW IPO"
+    )
+
+    with st.form(
+        "add_ipo_form",
+        clear_on_submit=True
+    ):
+
+        c1, c2, c3 = st.columns(3)
+
+        ipo_symbol = c1.text_input(
+            "IPO NSE Symbol",
+            placeholder="Example: NSE_SYMBOL"
+        )
+
+        ipo_issue_price = c2.number_input(
+            "Issue Price",
+            min_value=0.0,
+            value=0.0,
+            step=1.0
+        )
+
+        ipo_listing_date = c3.date_input(
+            "Listing Date",
+            value=date.today()
+        )
+
+        add_button = st.form_submit_button(
+            "➕ ADD IPO",
+            use_container_width=True
+        )
+
+        if add_button:
+
+            success, message = add_new_ipo(
+                ipo_symbol,
+                ipo_issue_price,
+                ipo_listing_date
+            )
+
+            if success:
+
+                st.success(message)
+
+            else:
+
+                st.error(message)
+
+    st.divider()
+
+    # =====================================
+    # IPO WATCHLIST
+    # =====================================
+
+    st.subheader(
+        "📋 IPO WATCHLIST"
+    )
+
+    watchlist_df = load_ipo_watchlist()
+
+    if not watchlist_df.empty:
+
+        st.dataframe(
+            watchlist_df,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        # INDIVIDUAL DELETE
+
+        st.markdown(
+            "### 🗑️ DELETE INDIVIDUAL IPO"
+        )
+
+        selected_ipo = st.selectbox(
+            "Select IPO to Delete",
+            watchlist_df["symbol"].tolist(),
+            key="delete_ipo_select"
+        )
+
+        if st.button(
+            "🗑️ DELETE SELECTED IPO",
+            key="delete_single_ipo"
+        ):
+
+            delete_ipo(
+                selected_ipo
+            )
+
+            st.success(
+                f"{selected_ipo} Deleted Successfully!"
+            )
+
+            st.rerun()
+
+        # DELETE ALL
+
+        st.markdown(
+            "### ⚠️ DELETE ALL IPO"
+        )
+
+        confirm_delete = st.checkbox(
+            "I confirm that I want to delete the entire IPO Watchlist",
+            key="confirm_delete_all_ipo"
+        )
+
+        if st.button(
+            "DELETE ALL IPO",
+            key="delete_all_ipo_button",
+            disabled=not confirm_delete
+        ):
+
+            delete_all_ipo()
+
+            st.success(
+                "All IPOs Deleted Successfully!"
+            )
+
+            st.rerun()
+
+    else:
+
+        st.info(
+            "IPO Watchlist ખાલી છે. "
+            "સૌપ્રથમ Add New IPO કરો."
+        )
+
+    st.divider()
+
+    # =====================================
+    # SCAN ALL IPO
+    # =====================================
+
+    st.subheader(
+        "🔍 IPO MOMENTUM ANALYSIS"
+    )
+
+    if st.button(
+        "🚀 SCAN ALL IPOs",
+        type="primary",
+        use_container_width=True,
+        key="scan_all_ipo"
+    ):
+
+        if watchlist_df.empty:
+
+            st.warning(
+                "પહેલા IPO Watchlist માં IPO ઉમેરો."
+            )
+
+        else:
+
+            with st.spinner(
+                "Analysing All IPOs..."
+            ):
+
+                ipo_df = scan_all_ipos()
+
+            st.session_state["ipo_results"] = ipo_df
+
+            if not ipo_df.empty:
+
+                st.success(
+                    f"{len(ipo_df)} IPO Analysis Completed!"
+                )
+
+            else:
+
+                st.warning(
+                    "કોઈ IPO Data ઉપલબ્ધ નથી."
+                )
+
+    st.divider()
+
+    # =====================================
+    # IPO ANALYSIS RESULTS
+    # =====================================
+
+    st.subheader(
+        "📊 IPO RADAR RESULTS"
+    )
+
+    ipo_results_df = st.session_state.get(
+        "ipo_results",
+        pd.DataFrame()
+    )
+
+    if not ipo_results_df.empty:
+
+        strong = len(
+            ipo_results_df[
+                ipo_results_df["Signal"] == "STRONG"
+            ]
+        )
+
+        positive = len(
+            ipo_results_df[
+                ipo_results_df["Signal"] == "POSITIVE"
+            ]
+        )
+
+        watch = len(
+            ipo_results_df[
+                ipo_results_df["Signal"] == "WATCH"
+            ]
+        )
+
+        weak = len(
+            ipo_results_df[
+                ipo_results_df["Signal"] == "WEAK"
+            ]
+        )
+
+        a, b, c, d = st.columns(4)
+
+        a.metric(
+            "STRONG",
+            strong
+        )
+
+        b.metric(
+            "POSITIVE",
+            positive
+        )
+
+        c.metric(
+            "WATCH",
+            watch
+        )
+
+        d.metric(
+            "WEAK",
+            weak
+        )
+
+        st.divider()
+
+        st.dataframe(
+            ipo_results_df,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.download_button(
+            "📥 DOWNLOAD IPO RADAR REPORT",
+            ipo_results_df.to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+            "ANAND_V9_IPO_RADAR.csv",
+            "text/csv"
+        )
+
+    else:
+
+        st.info(
+            "IPO Results જોવા માટે Scan All IPOs ચલાવો."
+        )
+
+    st.divider()
+
+    # =====================================
+    # IPO HISTORY
+    # =====================================
+
+    st.subheader(
+        "📅 IPO SCAN HISTORY"
+    )
+
+    ipo_history_df = load_ipo_history()
+
+    if not ipo_history_df.empty:
+
+        st.dataframe(
+            ipo_history_df,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.download_button(
+            "📥 DOWNLOAD IPO HISTORY",
+            ipo_history_df.to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+            "ANAND_V9_IPO_HISTORY.csv",
+            "text/csv"
+        )
+
+    else:
+
+        st.info(
+            "હજુ IPO Scan History ઉપલબ્ધ નથી."
+        )
+
+
+# =====================================================
+# PART 5 COMPLETED
+# =====================================================
