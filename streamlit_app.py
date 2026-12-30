@@ -4202,3 +4202,843 @@ with tab_ipo:
 # =====================================================
 # PART 5 COMPLETED
 # =====================================================
+# ==========================================
+# PART 6 - DAILY SCAN HISTORY
+# + TOP 10 HISTORY
+# + CSV DOWNLOAD
+# ==========================================
+
+
+# ==========================================
+# LOAD COMPLETE SCAN HISTORY
+# ==========================================
+
+def load_complete_scan_history():
+
+    conn = get_connection()
+
+    df = pd.read_sql_query(
+        """
+        SELECT *
+        FROM scan_history
+        ORDER BY id DESC
+        """,
+        conn
+    )
+
+    conn.close()
+
+    return df
+
+
+# ==========================================
+# LOAD COMPLETE TOP 10 HISTORY
+# ==========================================
+
+def load_complete_top10_history():
+
+    conn = get_connection()
+
+    df = pd.read_sql_query(
+        """
+        SELECT *
+        FROM top10_history
+        ORDER BY id DESC
+        """,
+        conn
+    )
+
+    conn.close()
+
+    return df
+
+
+# ==========================================
+# GET UNIQUE SCAN DATES
+# ==========================================
+
+def get_scan_dates():
+
+    conn = get_connection()
+
+    df = pd.read_sql_query(
+        """
+        SELECT DISTINCT scan_date
+        FROM scan_history
+        ORDER BY scan_date DESC
+        """,
+        conn
+    )
+
+    conn.close()
+
+    if df.empty:
+        return []
+
+    return df["scan_date"].tolist()
+
+
+# ==========================================
+# GET INDIVIDUAL SCAN DETAILS
+# ==========================================
+
+def get_scan_details(scan_id):
+
+    conn = get_connection()
+
+    df = pd.read_sql_query(
+        """
+        SELECT *
+        FROM scan_history
+        WHERE scan_id = ?
+        ORDER BY smart_score DESC
+        """,
+        conn,
+        params=(scan_id,)
+    )
+
+    conn.close()
+
+    return df
+
+
+# ==========================================
+# GET TOP 10 DETAILS
+# ==========================================
+
+def get_top10_details(scan_id):
+
+    conn = get_connection()
+
+    df = pd.read_sql_query(
+        """
+        SELECT *
+        FROM top10_history
+        WHERE scan_id = ?
+        ORDER BY rank ASC
+        """,
+        conn,
+        params=(scan_id,)
+    )
+
+    conn.close()
+
+    return df
+
+
+# ==========================================
+# DAILY SCAN HISTORY TAB
+# ==========================================
+
+with tab_history:
+
+    st.subheader(
+        "📅 DAILY SCAN HISTORY"
+    )
+
+    st.caption(
+        "Permanent historical records of every market scan."
+    )
+
+    history_df = load_complete_scan_history()
+
+    top10_history_df = load_complete_top10_history()
+
+    # ======================================
+    # HISTORY SUMMARY
+    # ======================================
+
+    total_scans = (
+        history_df["scan_id"].nunique()
+        if not history_df.empty
+        else 0
+    )
+
+    total_records = len(history_df)
+
+    total_top10 = len(top10_history_df)
+
+    c1, c2, c3 = st.columns(3)
+
+    c1.metric(
+        "TOTAL SCANS",
+        total_scans
+    )
+
+    c2.metric(
+        "TOTAL STOCK RECORDS",
+        total_records
+    )
+
+    c3.metric(
+        "TOP 10 RECORDS",
+        total_top10
+    )
+
+    st.divider()
+
+    # ======================================
+    # SELECT SCAN
+    # ======================================
+
+    if history_df.empty:
+
+        st.info(
+            "હજુ કોઈ Scan History ઉપલબ્ધ નથી. "
+            "પહેલા NIFTY 500 Scan ચલાવો."
+        )
+
+    else:
+
+        scan_options = (
+            history_df[
+                ["scan_id", "scan_date"]
+            ]
+            .drop_duplicates(
+                subset=["scan_id"]
+            )
+            .reset_index(drop=True)
+        )
+
+        scan_options["display"] = (
+            scan_options["scan_date"]
+            + " | "
+            + scan_options["scan_id"]
+        )
+
+        selected_scan = st.selectbox(
+            "SELECT HISTORICAL SCAN",
+            scan_options["display"].tolist(),
+            key="history_scan_selector"
+        )
+
+        selected_scan_id = scan_options.loc[
+            scan_options["display"] == selected_scan,
+            "scan_id"
+        ].iloc[0]
+
+        # ==================================
+        # SELECTED SCAN DATA
+        # ==================================
+
+        selected_df = get_scan_details(
+            selected_scan_id
+        )
+
+        selected_top10 = get_top10_details(
+            selected_scan_id
+        )
+
+        st.subheader(
+            "📊 SELECTED SCAN SUMMARY"
+        )
+
+        total_stocks = len(selected_df)
+
+        buy_count = len(
+            selected_df[
+                selected_df["signal"].isin([
+                    "BUY",
+                    "BUY + BREAKOUT"
+                ])
+            ]
+        )
+
+        breakout_count = len(
+            selected_df[
+                selected_df["signal"].isin([
+                    "BREAKOUT",
+                    "BUY + BREAKOUT"
+                ])
+            ]
+        )
+
+        a, b, c = st.columns(3)
+
+        a.metric(
+            "ANALYSED STOCKS",
+            total_stocks
+        )
+
+        b.metric(
+            "BUY SIGNALS",
+            buy_count
+        )
+
+        c.metric(
+            "BREAKOUT SIGNALS",
+            breakout_count
+        )
+
+        # ==================================
+        # HISTORICAL BUY STOCKS
+        # ==================================
+
+        st.divider()
+
+        st.subheader(
+            "🟢 HISTORICAL BUY STOCKS"
+        )
+
+        historical_buy = selected_df[
+            selected_df["signal"].isin([
+                "BUY",
+                "BUY + BREAKOUT"
+            ])
+        ]
+
+        if not historical_buy.empty:
+
+            st.dataframe(
+                historical_buy,
+                use_container_width=True,
+                hide_index=True
+            )
+
+        else:
+
+            st.info(
+                "આ Scan માં BUY Stocks મળ્યા નહોતા."
+            )
+
+        # ==================================
+        # HISTORICAL TOP 10
+        # ==================================
+
+        st.divider()
+
+        st.subheader(
+            "🏆 HISTORICAL TOP 10 RANKING"
+        )
+
+        if not selected_top10.empty:
+
+            st.dataframe(
+                selected_top10,
+                use_container_width=True,
+                hide_index=True
+            )
+
+        else:
+
+            st.info(
+                "આ Scan માટે Top 10 History ઉપલબ્ધ નથી."
+            )
+
+        # ==================================
+        # COMPLETE SCAN DATA
+        # ==================================
+
+        st.divider()
+
+        st.subheader(
+            "📋 COMPLETE HISTORICAL SCAN"
+        )
+
+        st.dataframe(
+            selected_df,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        # ==================================
+        # DOWNLOAD SELECTED SCAN
+        # ==================================
+
+        st.download_button(
+            "📥 DOWNLOAD SELECTED SCAN CSV",
+
+            selected_df.to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+
+            f"SCAN_{selected_scan_id}.csv",
+
+            "text/csv",
+
+            key="download_selected_scan"
+        )
+
+        # ==================================
+        # DOWNLOAD SELECTED TOP 10
+        # ==================================
+
+        st.download_button(
+            "📥 DOWNLOAD SELECTED TOP 10 CSV",
+
+            selected_top10.to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+
+            f"TOP10_{selected_scan_id}.csv",
+
+            "text/csv",
+
+            key="download_selected_top10"
+        )
+
+    # ======================================
+    # COMPLETE HISTORY DOWNLOAD
+    # ======================================
+
+    st.divider()
+
+    st.subheader(
+        "📥 COMPLETE HISTORY BACKUP"
+    )
+
+    if not history_df.empty:
+
+        st.download_button(
+            "DOWNLOAD ALL SCAN HISTORY",
+
+            history_df.to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+
+            "ANAND_V9_COMPLETE_SCAN_HISTORY.csv",
+
+            "text/csv",
+
+            key="download_all_scan_history"
+        )
+
+    if not top10_history_df.empty:
+
+        st.download_button(
+            "DOWNLOAD ALL TOP 10 HISTORY",
+
+            top10_history_df.to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+
+            "ANAND_V9_COMPLETE_TOP10_HISTORY.csv",
+
+            "text/csv",
+
+            key="download_all_top10_history"
+        )
+
+
+# ==========================================
+# PART 6 COMPLETED
+# ==========================================
+# ==========================================
+# PART 7 - FLUOROCHEM BENCHMARK
+# + BUY STOCK COMPARISON
+# + ACTUAL PERFORMANCE
+# ==========================================
+
+
+# ==========================================
+# LOAD FLUOROCHEM COMPARISON DATA
+# ==========================================
+
+def load_fluorochem_comparison():
+
+    conn = get_connection()
+
+    query = """
+        SELECT
+            stock,
+            scan_date,
+            smart_score,
+            rsi,
+            volume_ratio,
+            trend_score,
+            breakout_score,
+            ema_score,
+            signal
+
+        FROM scan_history
+
+        WHERE UPPER(stock) = 'FLUOROCHEM'
+
+        ORDER BY id DESC
+    """
+
+    df = pd.read_sql_query(
+        query,
+        conn
+    )
+
+    conn.close()
+
+    return df
+
+
+# ==========================================
+# LOAD ALL BUY STOCK COMPARISON
+# ==========================================
+
+def load_buy_comparison():
+
+    conn = get_connection()
+
+    query = """
+        SELECT
+
+            h.stock,
+            h.scan_id,
+            h.scan_date,
+            h.price,
+            h.smart_score,
+            h.rsi,
+            h.volume_ratio,
+            h.trend_score,
+            h.breakout_score,
+            h.ema_score,
+            h.signal,
+
+            t.entry_price,
+            t.stop_loss,
+            t.target1,
+            t.target2,
+            t.trade_status,
+            t.exit_price,
+            t.actual_return,
+            t.outcome
+
+        FROM scan_history h
+
+        LEFT JOIN trades t
+
+        ON h.scan_id = t.scan_id
+
+        AND h.stock = t.stock
+
+        WHERE h.signal IN (
+            'BUY',
+            'BUY + BREAKOUT'
+        )
+
+        ORDER BY h.id DESC
+    """
+
+    df = pd.read_sql_query(
+        query,
+        conn
+    )
+
+    conn.close()
+
+    return df
+
+
+# ==========================================
+# FLUOROCHEM ACTUAL PERFORMANCE
+# ==========================================
+
+def load_fluorochem_performance():
+
+    conn = get_connection()
+
+    query = """
+        SELECT
+
+            stock,
+            scan_date,
+            entry_price,
+            stop_loss,
+            target1,
+            target2,
+            smart_score,
+            trade_status,
+            exit_price,
+            actual_return,
+            outcome
+
+        FROM trades
+
+        WHERE UPPER(stock) = 'FLUOROCHEM'
+
+        ORDER BY id DESC
+    """
+
+    df = pd.read_sql_query(
+        query,
+        conn
+    )
+
+    conn.close()
+
+    return df
+
+
+# ==========================================
+# BENCHMARK COMPARISON TAB
+# ==========================================
+
+tab_benchmark = st.tabs([
+    "🏆 FLUOROCHEM BENCHMARK"
+])[0]
+
+
+with tab_benchmark:
+
+    st.subheader(
+        "🏆 FLUOROCHEM VS OTHER BUY STOCKS"
+    )
+
+    st.caption(
+        "Data-based comparison. No artificial score adjustment."
+    )
+
+    fluor_df = load_fluorochem_comparison()
+
+    buy_df = load_buy_comparison()
+
+    fluor_perf = load_fluorochem_performance()
+
+    # ======================================
+    # FLUOROCHEM LATEST RECORD
+    # ======================================
+
+    st.divider()
+
+    st.subheader(
+        "FLUOROCHEM LATEST SCAN"
+    )
+
+    if fluor_df.empty:
+
+        st.warning(
+            "FLUOROCHEM નો Scan History માં રેકોર્ડ મળ્યો નથી."
+        )
+
+    else:
+
+        fluor_latest = fluor_df.iloc[0]
+
+        c1, c2, c3 = st.columns(3)
+
+        c1.metric(
+            "SMART SCORE",
+            int(fluor_latest["smart_score"])
+        )
+
+        c2.metric(
+            "RSI",
+            round(float(fluor_latest["rsi"]), 2)
+        )
+
+        c3.metric(
+            "VOLUME RATIO",
+            round(float(fluor_latest["volume_ratio"]), 2)
+        )
+
+        c4, c5, c6 = st.columns(3)
+
+        c4.metric(
+            "TREND SCORE",
+            int(fluor_latest["trend_score"])
+        )
+
+        c5.metric(
+            "BREAKOUT SCORE",
+            int(fluor_latest["breakout_score"])
+        )
+
+        c6.metric(
+            "EMA SCORE",
+            int(fluor_latest["ema_score"])
+        )
+
+        st.write(
+            "Latest Signal:",
+            fluor_latest["signal"]
+        )
+
+        st.write(
+            "Scan Date:",
+            fluor_latest["scan_date"]
+        )
+
+    # ======================================
+    # BUY STOCK COMPARISON
+    # ======================================
+
+    st.divider()
+
+    st.subheader(
+        "📊 ALL BUY STOCKS COMPARISON"
+    )
+
+    if buy_df.empty:
+
+        st.info(
+            "હાલમાં Historical BUY Records ઉપલબ્ધ નથી."
+        )
+
+    else:
+
+        comparison = buy_df.copy()
+
+        comparison["Benchmark"] = np.where(
+            comparison["stock"].str.upper()
+            == "FLUOROCHEM",
+            "FLUOROCHEM",
+            "OTHER BUY STOCK"
+        )
+
+        comparison = comparison.rename(
+            columns={
+
+                "stock": "Stock",
+
+                "scan_date": "Scan Date",
+
+                "smart_score": "Smart Score",
+
+                "rsi": "RSI",
+
+                "volume_ratio": "Volume Ratio",
+
+                "trend_score": "Trend Score",
+
+                "breakout_score": "Breakout Score",
+
+                "ema_score": "EMA Score",
+
+                "trade_status": "Trade Status",
+
+                "actual_return": "Actual Return %"
+
+            }
+        )
+
+        display_columns = [
+
+            "Stock",
+
+            "Benchmark",
+
+            "Scan Date",
+
+            "Smart Score",
+
+            "RSI",
+
+            "Volume Ratio",
+
+            "Trend Score",
+
+            "Breakout Score",
+
+            "EMA Score",
+
+            "Trade Status",
+
+            "Actual Return %"
+
+        ]
+
+        available_columns = [
+
+            col for col in display_columns
+
+            if col in comparison.columns
+
+        ]
+
+        st.dataframe(
+            comparison[available_columns],
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.download_button(
+            "📥 DOWNLOAD BENCHMARK COMPARISON",
+
+            comparison.to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+
+            "ANAND_V9_BENCHMARK_COMPARISON.csv",
+
+            "text/csv",
+
+            key="download_benchmark_comparison"
+        )
+
+    # ======================================
+    # FLUOROCHEM PERFORMANCE HISTORY
+    # ======================================
+
+    st.divider()
+
+    st.subheader(
+        "📈 FLUOROCHEM ACTUAL TRADE PERFORMANCE"
+    )
+
+    if fluor_perf.empty:
+
+        st.info(
+            "FLUOROCHEM માટે Automatic Trade Record ઉપલબ્ધ નથી."
+        )
+
+    else:
+
+        st.dataframe(
+            fluor_perf,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        completed = fluor_perf[
+            fluor_perf["actual_return"].notna()
+        ]
+
+        if not completed.empty:
+
+            avg_return = completed[
+                "actual_return"
+            ].mean()
+
+            wins = len(
+                completed[
+                    completed["actual_return"] > 0
+                ]
+            )
+
+            losses = len(
+                completed[
+                    completed["actual_return"] <= 0
+                ]
+            )
+
+            a, b, c = st.columns(3)
+
+            a.metric(
+                "AVERAGE RETURN",
+                f"{avg_return:.2f}%"
+            )
+
+            b.metric(
+                "PROFITABLE TRADES",
+                wins
+            )
+
+            c.metric(
+                "LOSS TRADES",
+                losses
+            )
+
+        st.download_button(
+            "📥 DOWNLOAD FLUOROCHEM HISTORY",
+
+            fluor_perf.to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+
+            "FLUOROCHEM_PERFORMANCE.csv",
+
+            "text/csv",
+
+            key="download_fluorochem_history"
+        )
+
+
+# ==========================================
+# PART 7 COMPLETED
+# ==========================================
