@@ -1405,215 +1405,214 @@ tab_original, tab_sweep, tab_ipo = st.tabs([
 # ORIGINAL SCANNER TAB
 # ==========================================
 
+==========================================
+ORIGINAL SCANNER TAB - SIMPLE DASHBOARD
+==========================================
 with tab_original:
+st.subheader("📊 SIMPLE MARKET DASHBOARD")
 
-    if st.button(
-        "SCAN FULL NIFTY 500",
-        type="primary",
-        use_container_width=True
-    ):
+# SCAN BUTTON
 
-        try:
+if st.button(
+    "SCAN FULL NIFTY 500",
+    type="primary",
+    use_container_width=True
+):
 
-            with st.spinner(
-                "Scanning NIFTY 500..."
-            ):
+    try:
 
-                (
-                    df,
-                    missing,
-                    total,
-                    retry_count,
-                    raw_data_map
-                ) = scan_market()
+        with st.spinner("Scanning NIFTY 500..."):
 
-            st.session_state["scanner_data"] = df
-
-            st.session_state["missing_data"] = missing
-
-            st.session_state["universe_total"] = total
-
-            st.session_state["retry_count"] = retry_count
-
-            st.session_state["raw_data_map"] = raw_data_map
-
-            save_history(df)
-
-            st.success(
-                "Scan completed successfully!"
-            )
-
-        except Exception as e:
-
-            st.error(str(e))
-
-    if "scanner_data" in st.session_state:
-
-        df = st.session_state["scanner_data"]
-
-        missing = st.session_state["missing_data"]
-
-        total = st.session_state["universe_total"]
-
-        retry_count = st.session_state["retry_count"]
-
-        if not df.empty:
-
-            buy = df[
-                df["Signal"].isin([
-                    "BUY",
-                    "BUY + BREAKOUT"
-                ])
-            ]
-
-            breakout = df[
-                df["Signal"].isin([
-                    "BREAKOUT",
-                    "BUY + BREAKOUT"
-                ])
-            ]
-
-            watch = df[
-                df["Signal"] == "WATCH"
-            ]
-
-            exits = df[
-                df["Signal"] == "EXIT"
-            ]
-
-            avoid = df[
-                df["Signal"] == "AVOID"
-            ]
-
-            top10 = (
-                df.sort_values(
-                    ["Smart Score", "Volume Ratio"],
-                    ascending=[False, False]
-                )
-                .head(10)
-                .reset_index(drop=True)
-            )
-
-            st.subheader("MARKET SUMMARY")
-
-            a, b, c, d = st.columns(4)
-
-            a.metric("BUY", len(buy))
-
-            b.metric("BREAKOUT", len(breakout))
-
-            c.metric("WATCH", len(watch))
-
-            d.metric("EXIT", len(exits))
-
-            st.subheader("SCAN STATUS")
-
-            x, y, z, w = st.columns(4)
-
-            x.metric("UNIVERSE", total)
-
-            y.metric("ANALYSED", len(df))
-
-            z.metric("MISSING", len(missing))
-
-            w.metric("RETRY SUCCESS", retry_count)
-
-            st.subheader(
-                "🏆 TOP 10 SMART RANKING"
-            )
-
-            st.dataframe(
-                top10,
-                use_container_width=True,
-                hide_index=True
-            )
-
-            st.subheader("🟢 BUY STOCKS")
-
-            st.dataframe(
-                buy,
-                use_container_width=True,
-                hide_index=True
-            )
-
-            st.subheader("🔵 BREAKOUT STOCKS")
-
-            st.dataframe(
-                breakout,
-                use_container_width=True,
-                hide_index=True
-            )
-
-            st.subheader("🔴 50 EMA EXIT ALERT")
-
-            st.dataframe(
-                exits,
-                use_container_width=True,
-                hide_index=True
-            )
-
-            st.subheader("🟡 WATCH STOCKS")
-
-            st.dataframe(
-                watch,
-                use_container_width=True,
-                hide_index=True
-            )
-
-            st.subheader("⚪ AVOID STOCKS")
-
-            st.dataframe(
-                avoid,
-                use_container_width=True,
-                hide_index=True
-            )
-
-            st.subheader("MISSING STOCKS")
-
-            st.dataframe(
+            (
+                df,
                 missing,
-                use_container_width=True,
-                hide_index=True
+                total,
+                retry_count,
+                raw_data_map
+            ) = scan_market()
+
+        st.session_state["scanner_data"] = df
+        st.session_state["missing_data"] = missing
+        st.session_state["universe_total"] = total
+        st.session_state["retry_count"] = retry_count
+        st.session_state["raw_data_map"] = raw_data_map
+
+        save_history(df)
+
+        st.success("Scan completed successfully!")
+
+    except Exception as e:
+
+        st.error(f"Scanner Error: {e}")
+
+# DASHBOARD DISPLAY
+
+if "scanner_data" in st.session_state:
+
+    df = st.session_state["scanner_data"]
+
+    missing = st.session_state["missing_data"]
+
+    total = st.session_state["universe_total"]
+
+    retry_count = st.session_state["retry_count"]
+
+    if not df.empty:
+
+        buy = df[
+            df["Signal"].isin([
+                "BUY",
+                "BUY + BREAKOUT"
+            ])
+        ]
+
+        breakout = df[
+            df["Signal"].isin([
+                "BREAKOUT",
+                "BUY + BREAKOUT"
+            ])
+        ]
+
+        exits = df[
+            df["Signal"] == "EXIT"
+        ]
+
+        watch = df[
+            df["Signal"] == "WATCH"
+        ]
+
+        top10 = (
+            df.sort_values(
+                ["Smart Score", "Volume Ratio"],
+                ascending=[False, False]
             )
+            .head(10)
+            .reset_index(drop=True)
+        )
 
-            st.download_button(
-                "DOWNLOAD FULL REPORT",
-                df.to_csv(
-                    index=False
-                ).encode("utf-8-sig"),
-                "ANAND_V82_FULL.csv",
-                "text/csv"
-            )
+        # MARKET SUMMARY
 
-            st.download_button(
-                "DOWNLOAD TOP 10",
-                top10.to_csv(
-                    index=False
-                ).encode("utf-8-sig"),
-                "ANAND_V82_TOP10.csv",
-                "text/csv"
-            )
+        st.divider()
 
-            st.download_button(
-                "DOWNLOAD MISSING",
-                missing.to_csv(
-                    index=False
-                ).encode("utf-8-sig"),
-                "ANAND_V82_MISSING.csv",
-                "text/csv"
-            )
+        st.subheader("📈 MARKET SUMMARY")
 
-        else:
+        a, b, c = st.columns(3)
 
-            st.error("No valid stock data found.")
+        a.metric("TOTAL SCANNED", len(df))
 
-    st.divider()
+        b.metric("BUY SIGNALS", len(buy))
 
-    st.subheader("📅 DAILY SCAN HISTORY")
+        c.metric("EXIT SIGNALS", len(exits))
 
-    if os.path.exists(HISTORY_FILE):
+        d, e, f = st.columns(3)
 
-        try:
+        d.metric("TOP 10 STOCKS", len(top10))
+
+        e.metric("BREAKOUT STOCKS", len(breakout))
+
+        f.metric("WATCH STOCKS", len(watch))
+
+        # SCAN STATUS
+
+        st.divider()
+
+        st.subheader("SCAN STATUS")
+
+        x, y, z = st.columns(3)
+
+        x.metric("NIFTY 500 UNIVERSE", total)
+
+        y.metric("MISSING STOCKS", len(missing))
+
+        z.metric("RETRY SUCCESS", retry_count)
+
+        # TOP 10
+
+        st.divider()
+
+        st.subheader("🏆 TOP 10 SMART RANKING")
+
+        st.dataframe(
+            top10,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        # BUY LIST
+
+        st.divider()
+
+        st.subheader("🟢 SMART BUY STOCKS")
+
+        st.dataframe(
+            buy,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        # BREAKOUT
+
+        st.divider()
+
+        st.subheader("🚀 BREAKOUT STOCKS")
+
+        st.dataframe(
+            breakout,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        # EXIT
+
+        st.divider()
+
+        st.subheader("🔴 EXIT ALERT")
+
+        st.dataframe(
+            exits,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        # WATCH
+
+        st.divider()
+
+        st.subheader("🟡 WATCH STOCKS")
+
+        st.dataframe(
+            watch,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        # DOWNLOAD
+
+        st.divider()
+
+        st.subheader("📥 DOWNLOAD REPORTS")
+
+        st.download_button(
+            "DOWNLOAD FULL REPORT",
+            df.to_csv(index=False).encode("utf-8-sig"),
+            "ANAND_V83_FULL.csv",
+            "text/csv"
+        )
+
+        st.download_button(
+            "DOWNLOAD TOP 10",
+            top10.to_csv(index=False).encode("utf-8-sig"),
+            "ANAND_V83_TOP10.csv",
+            "text/csv"
+        )
+
+        # HISTORY
+
+        st.divider()
+
+        st.subheader("📅 DAILY SCAN HISTORY")
+
+        if os.path.exists(HISTORY_FILE):
 
             history = pd.read_csv(HISTORY_FILE)
 
@@ -1624,25 +1623,23 @@ with tab_original:
             )
 
             st.download_button(
-                "DOWNLOAD HISTORY",
-                history.to_csv(
-                    index=False
-                ).encode("utf-8-sig"),
+                "DOWNLOAD COMPLETE HISTORY",
+                history.to_csv(index=False).encode("utf-8-sig"),
                 "ANAND_SCAN_HISTORY.csv",
                 "text/csv"
             )
 
-        except Exception:
+        else:
 
-            st.warning(
-                "History file could not be read."
-            )
+            st.info("History will appear after scanning.")
 
     else:
 
-        st.info(
-            "Scan history will appear after the first scan."
-        )
+        st.warning("No valid stock data found.")
+
+else:
+
+    st.info("Please click SCAN FULL NIFTY 500 to start.")
 
 
 # ==========================================
@@ -1833,17 +1830,17 @@ with tab_ipo:
     st.divider()
 
 # WATCHLIST
-# ======================================
-
+======================================
+IPO WATCHLIST
+======================================
+with tab_ipo:
 st.subheader("📋 IPO WATCHLIST")
 
 ipo_list = load_ipo_watchlist()
 
 if ipo_list.empty:
 
-    st.warning(
-        "હજુ કોઈ IPO ઉમેરાયેલો નથી."
-    )
+    st.warning("હજુ કોઈ IPO ઉમેરાયેલો નથી.")
 
 else:
 
@@ -1852,6 +1849,10 @@ else:
         use_container_width=True,
         hide_index=True
     )
+
+    # ==================================
+    # DELETE INDIVIDUAL IPO
+    # ==================================
 
     st.subheader("🗑️ DELETE INDIVIDUAL IPO")
 
@@ -1866,28 +1867,37 @@ else:
         )
 
         if col3.button(
-            "🗑️ DELETE",
+            "DELETE",
             key=f"delete_ipo_{index}_{row['Symbol']}",
             use_container_width=True
         ):
 
-            updated_list = ipo_list.drop(index).reset_index(drop=True)
+            updated_list = (
+                ipo_list.drop(index)
+                .reset_index(drop=True)
+            )
 
             save_ipo_watchlist(updated_list)
 
-            if "ipo_results" in st.session_state:
-                del st.session_state["ipo_results"]
+            st.session_state.pop(
+                "ipo_results",
+                None
+            )
 
             st.success(
-                f"{row['Symbol']} IPO Deleted Successfully!"
+                f"{row['Symbol']} deleted successfully!"
             )
 
             st.rerun()
 
     st.divider()
 
+    # ==================================
+    # DELETE ALL IPO
+    # ==================================
+
     if st.button(
-        "DELETE ALL IPO WATCHLIST",
+        "🗑️ DELETE ALL IPO WATCHLIST",
         key="delete_all_ipo_button"
     ):
 
@@ -1901,23 +1911,25 @@ else:
             )
         )
 
-        if "ipo_results" in st.session_state:
-            del st.session_state["ipo_results"]
+        st.session_state.pop(
+            "ipo_results",
+            None
+        )
 
         st.rerun()
 
     st.divider()
 
     # ==================================
-    # SCAN IPO
+    # SCAN ALL IPOs
     # ==================================
 
     if st.button(
-"🚀 SCAN ALL IPOs",
-type="primary",
-use_container_width=True,
-key="scan_all_ipos_button"
-):
+        "🚀 SCAN ALL IPOs",
+        type="primary",
+        use_container_width=True,
+        key="scan_all_ipos_button"
+    ):
 
         ipo_results = []
 
@@ -1952,240 +1964,188 @@ key="scan_all_ipos_button"
 
         status.empty()
 
-        result_df = pd.DataFrame(ipo_results)
+        result_df = pd.DataFrame(
+            ipo_results
+        )
 
         st.session_state["ipo_results"] = result_df
 
         st.success("IPO Scan Completed!")
 
-        # ==================================
-        # SCAN IPO
-        # ==================================
+        st.rerun()
 
-        if st.button(
-            "🚀 SCAN ALL IPOs",
-            type="primary",
-            use_container_width=True
-        ):
+# ==================================
+# DISPLAY IPO RESULTS
+# ==================================
 
-            ipo_results = []
+if "ipo_results" in st.session_state:
 
-            progress = st.progress(0)
+    result_df = st.session_state["ipo_results"]
 
-            status = st.empty()
+    if not result_df.empty:
 
-            total_ipo = len(ipo_list)
+        st.divider()
 
-            for index, row in ipo_list.iterrows():
+        st.subheader("🏆 IPO MOMENTUM RESULTS")
 
-                status.write(
-                    f"Analysing {row['Symbol']}..."
-                )
+        if "Score" in result_df.columns:
 
-                result = analyse_ipo(
-                    str(row["Symbol"]),
-                    float(row["Issue Price"]),
-                    str(row["Listing Date"])
-                )
+            valid_results = result_df[
+                result_df["Score"].notna()
+            ].copy()
 
-                if result:
-
-                    ipo_results.append(result)
-
-                progress.progress(
-                    (index + 1) / total_ipo
-                )
-
-                time.sleep(0.3)
-
-            progress.empty()
-
-            status.empty()
-
-            result_df = pd.DataFrame(
-                ipo_results
+            valid_results = valid_results.sort_values(
+                "Score",
+                ascending=False
             )
 
-            st.session_state["ipo_results"] = result_df
+        else:
 
-            st.success(
-                "IPO Scan Completed!"
-            )
+            valid_results = result_df.copy()
+
+        st.dataframe(
+            valid_results,
+            use_container_width=True,
+            hide_index=True
+        )
 
         # ==================================
-        # DISPLAY IPO RESULTS
+        # BEST IPO CANDIDATE
         # ==================================
 
-        if "ipo_results" in st.session_state:
+        if "Score" in result_df.columns:
 
-            result_df = st.session_state[
-                "ipo_results"
+            candidates = result_df[
+                result_df["Score"].notna()
+                & result_df["Signal"].isin([
+                    "STRONG BUY WATCH",
+                    "BUY WATCH"
+                ])
             ]
 
-            if not result_df.empty:
+            st.divider()
 
-                st.subheader(
-                    "🏆 IPO MOMENTUM RESULTS"
+            st.subheader(
+                "⭐ TODAY'S BEST IPO CANDIDATES"
+            )
+
+            if not candidates.empty:
+
+                best = candidates.sort_values(
+                    "Score",
+                    ascending=False
+                ).iloc[0]
+
+                st.success(
+                    f"BEST CANDIDATE: {best['IPO']} | "
+                    f"Score: {best['Score']}/100"
                 )
 
-                if "Score" in result_df.columns:
+                a, b, c, d = st.columns(4)
 
-                    valid_results = result_df[
-                        result_df["Score"].notna()
-                    ].copy()
-
-                    valid_results = valid_results.sort_values(
-                        "Score",
-                        ascending=False
-                    )
-
-                    st.dataframe(
-                        valid_results,
-                        use_container_width=True,
-                        hide_index=True
-                    )
-
-                else:
-
-                    st.dataframe(
-                        result_df,
-                        use_container_width=True,
-                        hide_index=True
-                    )
-
-                # ==================================
-                # BEST IPO
-                # ==================================
-
-                if "Score" in result_df.columns:
-
-                    candidates = result_df[
-                        result_df["Score"].notna()
-                        & result_df["Signal"].isin([
-                            "STRONG BUY WATCH",
-                            "BUY WATCH"
-                        ])
-                    ]
-
-                    st.divider()
-
-                    st.subheader(
-                        "⭐ TODAY'S BEST IPO CANDIDATES"
-                    )
-
-                    if not candidates.empty:
-
-                        best = candidates.sort_values(
-                            "Score",
-                            ascending=False
-                        ).iloc[0]
-
-                        st.success(
-                            f"BEST CANDIDATE: "
-                            f"{best['IPO']} | "
-                            f"Score: {best['Score']}/100"
-                        )
-
-                        a, b, c, d = st.columns(4)
-
-                        a.metric(
-                            "Current Price",
-                            best["Current Price"]
-                        )
-
-                        b.metric(
-                            "Entry",
-                            best["Entry"]
-                        )
-
-                        c.metric(
-                            "Stop Loss",
-                            best["Stop Loss"]
-                        )
-
-                        d.metric(
-                            "Target 1",
-                            best["Target 1"]
-                        )
-
-                    else:
-
-                        st.warning(
-                            "હાલમાં કોઈ મજબૂત BUY WATCH ઉમેદવાર મળ્યો નથી."
-                        )
-
-                # ==================================
-                # SHORT TERM
-                # ==================================
-
-                st.divider()
-
-                st.subheader(
-                    "⚡ SHORT TERM OPPORTUNITY (5–7 DAYS)"
+                a.metric(
+                    "Current Price",
+                    best["Current Price"]
                 )
 
-                if "Short Term" in result_df.columns:
-
-                    short_df = result_df[
-                        result_df["Short Term"].isin([
-                            "STRONG",
-                            "MODERATE"
-                        ])
-                    ]
-
-                    st.dataframe(
-                        short_df,
-                        use_container_width=True,
-                        hide_index=True
-                    )
-
-                # ==================================
-                # SWING
-                # ==================================
-
-                st.divider()
-
-                st.subheader(
-                    "📈 SWING OPPORTUNITY (15–30 DAYS)"
+                b.metric(
+                    "Entry",
+                    best["Entry"]
                 )
 
-                if "Swing" in result_df.columns:
-
-                    swing_df = result_df[
-                        result_df["Swing"].isin([
-                            "STRONG",
-                            "WATCH"
-                        ])
-                    ]
-
-                    st.dataframe(
-                        swing_df,
-                        use_container_width=True,
-                        hide_index=True
-                    )
-
-                # ==================================
-                # DOWNLOAD
-                # ==================================
-
-                st.download_button(
-                    "DOWNLOAD IPO RADAR REPORT",
-                    result_df.to_csv(
-                        index=False
-                    ).encode("utf-8-sig"),
-                    "ANAND_IPO_RADAR.csv",
-                    "text/csv"
+                c.metric(
+                    "Stop Loss",
+                    best["Stop Loss"]
                 )
 
-    st.divider()
+                d.metric(
+                    "Target 1",
+                    best["Target 1"]
+                )
 
-    st.warning(
-        "મહત્વપૂર્ણ: yfinanceનું Intraday Data "
-        "વાસ્તવિક સમયનું હોવાની ખાતરી નથી. "
-        "Data Status તપાસ્યા વગર ટ્રેડિંગ નિર્ણય ન લો. "
-        "Delivery Data અહીં ઉપલબ્ધ ન હોવાથી "
-        "તેનો અંદાજ લગાવવામાં આવતો નથી."
-    )
+            else:
+
+                st.warning(
+                    "હાલમાં કોઈ મજબૂત BUY WATCH ઉમેદવાર મળ્યો નથી."
+                )
+
+        # ==================================
+        # SHORT TERM
+        # ==================================
+
+        st.divider()
+
+        st.subheader(
+            "⚡ SHORT TERM OPPORTUNITY (5–7 DAYS)"
+        )
+
+        if "Short Term" in result_df.columns:
+
+            short_df = result_df[
+                result_df["Short Term"].isin([
+                    "STRONG",
+                    "MODERATE"
+                ])
+            ]
+
+            st.dataframe(
+                short_df,
+                use_container_width=True,
+                hide_index=True
+            )
+
+        # ==================================
+        # SWING
+        # ==================================
+
+        st.divider()
+
+        st.subheader(
+            "📈 SWING OPPORTUNITY (15–30 DAYS)"
+        )
+
+        if "Swing" in result_df.columns:
+
+            swing_df = result_df[
+                result_df["Swing"].isin([
+                    "STRONG",
+                    "WATCH"
+                ])
+            ]
+
+            st.dataframe(
+                swing_df,
+                use_container_width=True,
+                hide_index=True
+            )
+
+        # ==================================
+        # DOWNLOAD
+        # ==================================
+
+        st.download_button(
+            "DOWNLOAD IPO RADAR REPORT",
+            result_df.to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+            "ANAND_IPO_RADAR.csv",
+            "text/csv"
+        )
+
+    else:
+
+        st.warning("No IPO results available.")
+
+st.divider()
+
+st.warning(
+    "મહત્ત્વપૂર્ણ: yfinanceનું Intraday Data "
+    "વાસ્તવિક સમયનું હોવાની ખાતરી નથી. "
+    "Data Status તપાસ્યા વગર ટ્રેડિંગ નિર્ણય ન લો. "
+    "Delivery Data અહીં ઉપલબ્ધ નથી."
+)
+
+
 
 
 # ==========================================
