@@ -1832,8 +1832,6 @@ with tab_ipo:
 
     st.divider()
 
-#======================================
-
 # WATCHLIST
 # ======================================
 
@@ -1844,8 +1842,7 @@ ipo_list = load_ipo_watchlist()
 if ipo_list.empty:
 
     st.warning(
-        "હજુ કોઈ IPO ઉમેરાયેલો નથી. "
-        "ઉપરના ફોર્મમાં IPOની વિગતો ઉમેરો."
+        "હજુ કોઈ IPO ઉમેરાયેલો નથી."
     )
 
 else:
@@ -1860,38 +1857,29 @@ else:
 
     for index, row in ipo_list.iterrows():
 
-    col1, col2, col3 = st.columns([3, 2, 1])
+        col1, col2, col3 = st.columns([3, 2, 1])
 
-    col1.write(f"**{row['Symbol']}**")
+        col1.write(f"**{row['Symbol']}**")
 
-    col2.write(
-        f"Issue Price: ₹{row['Issue Price']}"
-    )
+        col2.write(
+            f"Issue Price: ₹{row['Issue Price']}"
+        )
 
-    if col3.button(
-        "🗑️ DELETE",
-        key=f"delete_ipo_{index}_{row['Symbol']}",
-        use_container_width=True
-    ):
+        if col3.button(
+            "🗑️ DELETE",
+            key=f"delete_ipo_{index}_{row['Symbol']}",
+            use_container_width=True
+        ):
 
-        ipo_list = ipo_list.drop(index).reset_index(drop=True)
+            updated_list = ipo_list.drop(index).reset_index(drop=True)
 
-        save_ipo_watchlist(ipo_list)
-
-        if "ipo_results" in st.session_state:
-            del st.session_state["ipo_results"]
-
-        st.rerun()
-
-            ipo_list = ipo_list.drop(index).reset_index(drop=True)
-
-            save_ipo_watchlist(ipo_list)
+            save_ipo_watchlist(updated_list)
 
             if "ipo_results" in st.session_state:
                 del st.session_state["ipo_results"]
 
             st.success(
-                f"{row['Symbol']} IPO સફળતાપૂર્વક Delete થયો."
+                f"{row['Symbol']} IPO Deleted Successfully!"
             )
 
             st.rerun()
@@ -1900,7 +1888,7 @@ else:
 
     if st.button(
         "DELETE ALL IPO WATCHLIST",
-        type="secondary"
+        key="delete_all_ipo_button"
     ):
 
         save_ipo_watchlist(
