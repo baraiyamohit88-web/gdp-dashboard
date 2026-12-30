@@ -1831,9 +1831,9 @@ with tab_ipo:
     st.divider()
 
 # WATCHLIST
-======================================
-IPO WATCHLIST
-======================================
+#======================================
+#IPO WATCHLIST
+#======================================
 with tab_ipo:
 st.subheader("📋 IPO WATCHLIST")
 
