@@ -1035,7 +1035,33 @@ def analyse_ipo(
 
         # VWAP
 
-    -1])
+    # VWAP
+
+        vwap = calculate_vwap(session_data)
+
+        # WICK RATIO
+
+        candle_range = max(
+            float(session_data["High"].iloc[-1] -
+                  session_data["Low"].iloc[-1]),
+            1e-9
+        )
+
+        lower_wick = max(
+            0.0,
+            min(
+                current_price,
+                float(session_close.iloc[-2])
+                if len(session_close) >= 2
+                else current_price
+            ) - float(session_data["Low"].iloc[-1])
+        )
+
+        wick_ratio = lower_wick / candle_range
+
+        dist_52w_pct = (
+            ((high52 - price) / high52) * 100
+            if high52 > 0 else 999.0
         )
 
         wick_ratio = lower_wick / candle_range
