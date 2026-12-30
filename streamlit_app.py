@@ -9,18 +9,17 @@ import os
 from datetime import datetime, date
 from io import StringIO
 
-
 # ==========================================
 # PAGE CONFIG
 # ==========================================
 
 st.set_page_config(
-    page_title="ANAND STOCK SCANNER V8.3",
+    page_title="ANAND STOCK SCANNER PRO V8.4",
     page_icon="📈",
     layout="wide"
 )
 
-st.title("ANAND STOCK SCANNER PRO V8.3")
+st.title("ANAND STOCK SCANNER PRO V8.4")
 
 st.subheader(
     "NIFTY 500 SMART SWING SCANNER + IPO RADAR"
@@ -65,9 +64,7 @@ def get_stocks():
                         "utf-8-sig",
                         errors="replace"
                     )
-                ),
-                engine="python",
-                on_bad_lines="skip"
+                )
             )
 
             df.columns = df.columns.str.strip()
@@ -86,8 +83,8 @@ def get_stocks():
             if len(symbols) >= 400:
 
                 return [
-                    s + ".NS"
-                    for s in symbols
+                    symbol + ".NS"
+                    for symbol in symbols
                 ]
 
         except Exception:
@@ -138,6 +135,7 @@ def extract_data(downloaded, symbol):
         downloaded.columns,
         pd.MultiIndex
     ):
+
         return downloaded.copy()
 
     for level in range(
@@ -172,7 +170,7 @@ def extract_data(downloaded, symbol):
 
 
 # ==========================================
-# ANALYSIS
+# STOCK ANALYSIS
 # ==========================================
 
 def analyse(symbol, data):
@@ -190,9 +188,10 @@ def analyse(symbol, data):
         ]
 
         if not all(
-            c in data.columns
-            for c in required
+            col in data.columns
+            for col in required
         ):
+
             return None
 
         data = data.dropna(
@@ -270,7 +269,7 @@ def analyse(symbol, data):
         if 50 <= rsi <= 65:
             rsi_score = 20
 
-        elif 45 <= rsi < 50 or 65 < rsi <= 70:
+        elif 45 <= rsi <= 50 or 65 < rsi <= 70:
             rsi_score = 12
 
         elif 40 <= rsi < 45:
@@ -330,27 +329,21 @@ def analyse(symbol, data):
         )
 
         if exit_alert:
-
             signal = "EXIT"
 
         elif buy and breakout:
-
             signal = "BUY + BREAKOUT"
 
         elif buy:
-
             signal = "BUY"
 
         elif breakout:
-
             signal = "BREAKOUT"
 
         elif trend:
-
             signal = "WATCH"
 
         else:
-
             signal = "AVOID"
 
         entry = price
@@ -374,10 +367,6 @@ def analyse(symbol, data):
         if risk <= 0:
             return None
 
-        target1 = entry + risk * 2
-
-        target2 = entry + risk * 3
-
         return {
 
             "Stock": symbol.replace(".NS", ""),
@@ -388,9 +377,9 @@ def analyse(symbol, data):
 
             "Stop Loss": round(stop, 2),
 
-            "Target 1": round(target1, 2),
+            "Target 1": round(entry + risk * 2, 2),
 
-            "Target 2": round(target2, 2),
+            "Target 2": round(entry + risk * 3, 2),
 
             "21 EMA": round(e21, 2),
 
@@ -427,6 +416,136 @@ def analyse(symbol, data):
 
 
 # ==========================================
+# SCAN MARKET
+# ==========================================
+
+def scan_market():
+
+    stocks = get_stocks()
+
+    results = []
+
+    raw_data_map = {}
+
+    missing = []
+
+    total = len(stocks)
+
+    progress = st.progress(0)
+
+    status = st.empty()
+
+    batch_size = 10
+
+    for start in range(
+        0,
+        total,
+        batch_size
+    ):
+
+        batch = stocks[
+            start:start + batch_size
+        ]
+
+        try:
+
+            downloaded = yf.download(
+                batch,
+                period="2y",
+                interval="1d",
+                group_by="ticker",
+                auto_adjust=True,
+                threads=False,
+                progress=False,
+                timeout=30
+            )
+
+        except Exception:
+
+            downloaded = None
+
+        for symbol in batch:
+
+            stock_data = extract_data(
+                downloaded,
+                symbol
+            )
+
+            result = analyse(
+                symbol,
+                stock_data
+            )
+
+            if result:
+
+                results.append(result)
+
+                raw_data_map[symbol] = stock_data
+
+            else:
+
+                missing.append(symbol)
+
+        completed = min(
+            start + batch_size,
+            total
+        )
+
+        progress.progress(
+            completed / total
+        )
+
+        status.write(
+            f"Scanning {completed}/{total} | "
+            f"Analysed {len(results)}"
+        )
+
+        time.sleep(0.3)
+
+    progress.empty()
+
+    status.empty()
+
+    return (
+        pd.DataFrame(results),
+        pd.DataFrame({
+            "Missing Stock": missing
+        }),
+        total,
+        0,
+        raw_data_map
+    )
+
+
+# ==========================================
+# HISTORY
+# ==========================================
+
+def save_history(df):
+
+    if df.empty:
+        return
+
+    history = df.copy()
+
+    history["Scan Date"] = datetime.now().strftime(
+        "%Y-%m-%d %H:%M"
+    )
+
+    if os.path.exists(HISTORY_FILE):
+
+        old = pd.read_csv(HISTORY_FILE)
+
+        history = pd.concat(
+            [old, history],
+            ignore_index=True
+        )
+
+    history.to_csv(
+        HISTORY_FILE,
+        index=False
+    )
+# ==========================================
 # LIQUIDITY SWEEP / BEAR TRAP
 # ==========================================
 
@@ -449,7 +568,10 @@ def analyse_liquidity_sweep(
             "Volume"
         ]
 
-        if not all(c in data.columns for c in required):
+        if not all(
+            col in data.columns
+            for col in required
+        ):
             return None
 
         data = data.dropna(
@@ -483,7 +605,7 @@ def analyse_liquidity_sweep(
 
         volume_ratio = (
             float(volume.iloc[-1] / avg_volume)
-            if avg_volume > 0 else 0.0
+            if avg_volume > 0 else 0
         )
 
         failed_breakout = (
@@ -500,8 +622,7 @@ def analyse_liquidity_sweep(
 
         shakeout_dip = (
             price < prev_close
-        ) or (
-            price < ema20
+            or price < ema20
         )
 
         candle_range = max(
@@ -512,6 +633,409 @@ def analyse_liquidity_sweep(
         lower_wick = max(
             0.0,
             min(price, prev_close) - float(low.iloc[-1])
+        )
+
+        wick_ratio = lower_wick / candle_range
+
+        dist_52w_pct = (
+            (high52 - price) / high52 * 100
+            if high52 > 0 else 999
+        )
+
+        near_52w = (
+            dist_52w_pct <= near_52w_pct * 100
+        )
+
+        support_1 = round(
+            float(low.tail(10).min()),
+            2
+        )
+
+        support_2 = round(
+            float(low.tail(30).min()),
+            2
+        )
+
+        reclaim_level = round(
+            high_recent,
+            2
+        )
+
+        projected_target = round(
+            reclaim_level * 1.075,
+            2
+        )
+
+        score = 0
+
+        if failed_breakout:
+            score += 35
+
+        if shakeout_dip:
+            score += 25
+
+        if near_52w:
+            score += 20
+
+        if volume_ratio >= 1.2:
+            score += 10
+
+        if wick_ratio >= 0.35:
+            score += 10
+
+        if score == 0:
+            return None
+
+        if price > reclaim_level:
+
+            setup_status = "Reclaimed Breakout"
+
+        elif failed_breakout and shakeout_dip:
+
+            setup_status = "Bear Trap / Sweep"
+
+        else:
+
+            setup_status = "Watch Shakeout"
+
+        return {
+
+            "Stock": symbol.replace(".NS", ""),
+
+            "Setup": setup_status,
+
+            "Price": round(price, 2),
+
+            "Support 1": support_1,
+
+            "Support 2": support_2,
+
+            "Reclaim Level": reclaim_level,
+
+            "Target (~7.5%)": projected_target,
+
+            "52W High": round(high52, 2),
+
+            "Dist 52W %": round(dist_52w_pct, 2),
+
+            "Volume Ratio": round(volume_ratio, 2),
+
+            "Sweep Score": score
+
+        }
+
+    except Exception:
+        return None
+
+
+# ==========================================
+# IPO WATCHLIST
+# ==========================================
+
+def load_ipo_watchlist():
+
+    columns = [
+        "Symbol",
+        "Issue Price",
+        "Listing Date"
+    ]
+
+    if os.path.exists(IPO_FILE):
+
+        try:
+
+            df = pd.read_csv(IPO_FILE)
+
+            for col in columns:
+
+                if col not in df.columns:
+                    df[col] = None
+
+            return df[columns]
+
+        except Exception:
+            pass
+
+    return pd.DataFrame(columns=columns)
+
+
+def save_ipo_watchlist(df):
+
+    df.to_csv(
+        IPO_FILE,
+        index=False
+    )
+
+
+# ==========================================
+# VWAP
+# ==========================================
+
+def calculate_vwap(data):
+
+    if data is None or data.empty:
+        return None
+
+    try:
+
+        typical_price = (
+            data["High"]
+            + data["Low"]
+            + data["Close"]
+        ) / 3
+
+        volume = data["Volume"].fillna(0)
+
+        total_volume = volume.sum()
+
+        if total_volume <= 0:
+            return None
+
+        return float(
+            (typical_price * volume).sum()
+            / total_volume
+        )
+
+    except Exception:
+        return None
+
+
+# ==========================================
+# MARKET TREND
+# ==========================================
+
+@st.cache_data(ttl=60)
+def get_market_trend():
+
+    try:
+
+        data = yf.download(
+            "^NSEI",
+            period="5d",
+            interval="5m",
+            progress=False,
+            threads=False
+        )
+
+        if data is None or data.empty:
+            return "DATA UNAVAILABLE"
+
+        if isinstance(
+            data.columns,
+            pd.MultiIndex
+        ):
+
+            data.columns = (
+                data.columns.get_level_values(0)
+            )
+
+        close = data["Close"].dropna()
+
+        if len(close) < 2:
+            return "DATA UNAVAILABLE"
+
+        current = float(close.iloc[-1])
+
+        previous = float(close.iloc[-2])
+
+        if current > previous:
+            return "POSITIVE"
+
+        elif current < previous:
+            return "NEGATIVE"
+
+        return "SIDEWAYS"
+
+    except Exception:
+        return "DATA UNAVAILABLE"
+
+
+# ==========================================
+# IPO ANALYSIS
+# ==========================================
+
+def analyse_ipo(
+    symbol,
+    issue_price,
+    listing_date
+):
+
+    try:
+
+        ticker = symbol.strip().upper()
+
+        if not ticker.endswith(".NS"):
+            ticker += ".NS"
+
+        if issue_price <= 0:
+            return {
+                "IPO": symbol,
+                "Signal": "INVALID ISSUE PRICE"
+            }
+
+        # DAILY DATA
+
+        daily = yf.download(
+            ticker,
+            period="3mo",
+            interval="1d",
+            auto_adjust=False,
+            progress=False,
+            threads=False
+        )
+
+        if daily is None or daily.empty:
+
+            return {
+                "IPO": symbol,
+                "Signal": "DATA UNAVAILABLE"
+            }
+
+        if isinstance(
+            daily.columns,
+            pd.MultiIndex
+        ):
+
+            daily.columns = (
+                daily.columns.get_level_values(0)
+            )
+
+        daily = daily.dropna(
+            subset=["Close", "High", "Low"]
+        )
+
+        listing_day = pd.to_datetime(
+            listing_date
+        ).date()
+
+        available_dates = pd.to_datetime(
+            daily.index
+        ).date
+
+        listing_rows = daily[
+            np.array(available_dates) >= listing_day
+        ]
+
+        if listing_rows.empty:
+
+            return {
+                "IPO": symbol,
+                "Signal": "LISTING DATA WAIT"
+            }
+
+        day1_close = float(
+            listing_rows["Close"].iloc[0]
+        )
+
+        day2_close = (
+            float(listing_rows["Close"].iloc[1])
+            if len(listing_rows) >= 2
+            else None
+        )
+
+        day1_change = (
+            (day1_close - issue_price)
+            / issue_price * 100
+        )
+
+        day2_change = (
+            (day2_close - day1_close)
+            / day1_close * 100
+            if day2_close is not None and day1_close > 0
+            else None
+        )
+
+        # INTRADAY DATA
+
+        intraday = yf.download(
+            ticker,
+            period="5d",
+            interval="5m",
+            auto_adjust=False,
+            progress=False,
+            threads=False
+        )
+
+        if intraday is None or intraday.empty:
+
+            return {
+                "IPO": symbol,
+                "Signal": "INTRADAY DATA UNAVAILABLE"
+            }
+
+        if isinstance(
+            intraday.columns,
+            pd.MultiIndex
+        ):
+
+            intraday.columns = (
+                intraday.columns.get_level_values(0)
+            )
+
+        intraday = intraday.dropna(
+            subset=["Close", "High", "Low"]
+        )
+
+        if intraday.empty:
+            return None
+
+        latest_time = pd.Timestamp(
+            intraday.index[-1]
+        )
+
+        now = (
+            pd.Timestamp.now(tz=latest_time.tz)
+            if latest_time.tz is not None
+            else pd.Timestamp.now()
+        )
+
+        age_minutes = (
+            now - latest_time
+        ).total_seconds() / 60
+
+        data_status = (
+            "DELAYED DATA"
+            if age_minutes > 90
+            else "INTRADAY DATA"
+        )
+
+        # LATEST SESSION
+
+        latest_session_date = latest_time.date()
+
+        session_mask = (
+            pd.to_datetime(intraday.index).date
+            == latest_session_date
+        )
+
+        session_data = intraday.loc[
+            session_mask
+        ].copy()
+
+        if session_data.empty:
+            return None
+
+        intraday_close = (
+            intraday["Close"].astype(float)
+        )
+
+        session_close = (
+            session_data["Close"].astype(float)
+        )
+
+        session_volume = (
+            session_data["Volume"]
+            .fillna(0)
+            .astype(float)
+        )
+
+        current_price = float(
+            session_close.iloc[-1]
+        )
+
+        # VWAP
+
+    -1])
         )
 
         wick_ratio = lower_wick / candle_range
