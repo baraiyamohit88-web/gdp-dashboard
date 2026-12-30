@@ -1860,19 +1860,28 @@ else:
 
     for index, row in ipo_list.iterrows():
 
-        col1, col2, col3 = st.columns([3, 2, 1])
+    col1, col2, col3 = st.columns([3, 2, 1])
 
-        col1.write(f"**{row['Symbol']}**")
+    col1.write(f"**{row['Symbol']}**")
 
-        col2.write(
-            f"Issue Price: ₹{row['Issue Price']}"
-        )
+    col2.write(
+        f"Issue Price: ₹{row['Issue Price']}"
+    )
 
-        if col3.button(
-            "🗑️ DELETE",
-            key=f"delete_ipo_{index}",
-            use_container_width=True
-        ):
+    if col3.button(
+        "🗑️ DELETE",
+        key=f"delete_ipo_{index}_{row['Symbol']}",
+        use_container_width=True
+    ):
+
+        ipo_list = ipo_list.drop(index).reset_index(drop=True)
+
+        save_ipo_watchlist(ipo_list)
+
+        if "ipo_results" in st.session_state:
+            del st.session_state["ipo_results"]
+
+        st.rerun()
 
             ipo_list = ipo_list.drop(index).reset_index(drop=True)
 
@@ -1916,10 +1925,11 @@ else:
     # ==================================
 
     if st.button(
-        "🚀 SCAN ALL IPOs",
-        type="primary",
-        use_container_width=True
-    ):
+"🚀 SCAN ALL IPOs",
+type="primary",
+use_container_width=True,
+key="scan_all_ipos_button"
+):
 
         ipo_results = []
 
