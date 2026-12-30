@@ -1394,8 +1394,9 @@ def analyse_ipo(symbol, issue_price, listing_date):
 # TABS
 # ==========================================
 
-tab_original, tab_sweep, tab_ipo = st.tabs([
-    "📊 Original V8.2 Scanner",
+tab_dashboard, tab_original, tab_sweep, tab_ipo = st.tabs([
+    "📊 Dashboard",
+    "📈 Original V8.2 Scanner",
     "🪤 Liquidity Sweep (Top 10)",
     "🚀 IPO RADAR"
 ])
