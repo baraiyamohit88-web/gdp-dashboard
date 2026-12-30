@@ -3827,6 +3827,664 @@ p8_render_performance_dashboard()
 # ============================================================
 # ============================================================
 # ANAND STOCK SCANNER PRO V8.3
+# PART 9 - ADVANCED CAPITAL & RISK MANAGEMENT ENGINE
+# ============================================================
+
+
+# ============================================================
+# PART 9 CONFIGURATION
+# ============================================================
+
+P9_TITLE = "ADVANCED CAPITAL & RISK MANAGEMENT"
+
+
+# ============================================================
+# SAFE NUMBER CONVERSION
+# ============================================================
+
+def p9_number(value):
+
+    try:
+
+        number = float(value)
+
+        if np.isfinite(number):
+            return number
+
+        return 0.0
+
+    except Exception:
+
+        return 0.0
+
+
+# ============================================================
+# CAPITAL SETTINGS
+# ============================================================
+
+def p9_get_capital_settings():
+
+    if "p9_capital" not in st.session_state:
+
+        st.session_state["p9_capital"] = 100000.0
+
+    if "p9_risk_percent" not in st.session_state:
+
+        st.session_state["p9_risk_percent"] = 1.0
+
+    return {
+
+        "Capital": p9_number(
+            st.session_state["p9_capital"]
+        ),
+
+        "Risk Percent": p9_number(
+            st.session_state["p9_risk_percent"]
+        )
+
+    }
+
+
+# ============================================================
+# LOAD ACTIVE TRADES
+# ============================================================
+
+def p9_load_active_trades():
+
+    trades = load_trade_history()
+
+    if trades.empty:
+
+        return pd.DataFrame()
+
+    trades = trades.copy()
+
+    trades["Trade Status"] = (
+        trades["Trade Status"]
+        .astype(str)
+        .str.upper()
+        .str.strip()
+    )
+
+    active = trades[
+        trades["Trade Status"] == "ACTIVE"
+    ].copy()
+
+    numeric_columns = [
+
+        "Entry Price",
+        "Stop Loss",
+        "Target 1",
+        "Target 2",
+        "Smart Score"
+
+    ]
+
+    for col in numeric_columns:
+
+        active[col] = pd.to_numeric(
+            active[col],
+            errors="coerce"
+        )
+
+    return active
+
+
+# ============================================================
+# POSITION SIZE CALCULATOR
+# ============================================================
+
+def p9_calculate_position_size(
+    capital,
+    risk_percent,
+    entry,
+    stop
+):
+
+    capital = p9_number(capital)
+
+    risk_percent = p9_number(risk_percent)
+
+    entry = p9_number(entry)
+
+    stop = p9_number(stop)
+
+    if capital <= 0:
+
+        return 0
+
+    if entry <= 0 or stop <= 0:
+
+        return 0
+
+    if entry <= stop:
+
+        return 0
+
+    if risk_percent <= 0:
+
+        return 0
+
+    risk_amount = (
+        capital * risk_percent / 100
+    )
+
+    risk_per_share = entry - stop
+
+    quantity = int(
+        risk_amount / risk_per_share
+    )
+
+    affordable_quantity = int(
+        capital / entry
+    )
+
+    return max(
+        0,
+        min(
+            quantity,
+            affordable_quantity
+        )
+    )
+
+
+# ============================================================
+# ACTIVE TRADE RISK ANALYSIS
+# ============================================================
+
+def p9_calculate_risk_report():
+
+    trades = p9_load_active_trades()
+
+    if trades.empty:
+
+        return pd.DataFrame()
+
+    settings = p9_get_capital_settings()
+
+    capital = settings["Capital"]
+
+    risk_percent = settings["Risk Percent"]
+
+    results = []
+
+    for _, row in trades.iterrows():
+
+        entry = p9_number(
+            row["Entry Price"]
+        )
+
+        stop = p9_number(
+            row["Stop Loss"]
+        )
+
+        target1 = p9_number(
+            row["Target 1"]
+        )
+
+        target2 = p9_number(
+            row["Target 2"]
+        )
+
+        if entry <= 0 or stop <= 0:
+
+            continue
+
+        if entry <= stop:
+
+            continue
+
+        quantity = p9_calculate_position_size(
+
+            capital,
+
+            risk_percent,
+
+            entry,
+
+            stop
+
+        )
+
+        investment = entry * quantity
+
+        risk_amount = (
+            entry - stop
+        ) * quantity
+
+        target1_profit = (
+            target1 - entry
+        ) * quantity
+
+        target2_profit = (
+            target2 - entry
+        ) * quantity
+
+        results.append({
+
+            "Stock": row["Stock"],
+
+            "Entry Price": round(entry, 2),
+
+            "Stop Loss": round(stop, 2),
+
+            "Target 1": round(target1, 2),
+
+            "Target 2": round(target2, 2),
+
+            "Quantity": quantity,
+
+            "Investment": round(
+                investment, 2
+            ),
+
+            "Risk Amount": round(
+                risk_amount, 2
+            ),
+
+            "Target 1 Potential": round(
+                target1_profit, 2
+            ),
+
+            "Target 2 Potential": round(
+                target2_profit, 2
+            ),
+
+            "Smart Score": row["Smart Score"]
+
+        })
+
+    return pd.DataFrame(results)
+
+
+# ============================================================
+# PORTFOLIO RISK SUMMARY
+# ============================================================
+
+def p9_portfolio_summary():
+
+    settings = p9_get_capital_settings()
+
+    capital = settings["Capital"]
+
+    report = p9_calculate_risk_report()
+
+    if report.empty:
+
+        return {
+
+            "Capital": capital,
+
+            "Total Investment": 0,
+
+            "Available Capital": capital,
+
+            "Total Risk": 0,
+
+            "Capital Used %": 0,
+
+            "Portfolio Risk %": 0,
+
+            "Active Positions": 0
+
+        }
+
+    investment = report["Investment"].sum()
+
+    risk = report["Risk Amount"].sum()
+
+    available = capital - investment
+
+    utilization = (
+
+        investment / capital * 100
+
+        if capital > 0 else 0
+
+    )
+
+    portfolio_risk = (
+
+        risk / capital * 100
+
+        if capital > 0 else 0
+
+    )
+
+    return {
+
+        "Capital": round(capital, 2),
+
+        "Total Investment": round(
+            investment, 2
+        ),
+
+        "Available Capital": round(
+            available, 2
+        ),
+
+        "Total Risk": round(
+            risk, 2
+        ),
+
+        "Capital Used %": round(
+            utilization, 2
+        ),
+
+        "Portfolio Risk %": round(
+            portfolio_risk, 2
+        ),
+
+        "Active Positions": len(report)
+
+    }
+
+
+# ============================================================
+# PORTFOLIO RISK STATUS
+# ============================================================
+
+def p9_risk_status():
+
+    summary = p9_portfolio_summary()
+
+    risk = summary["Portfolio Risk %"]
+
+    if risk <= 2:
+
+        return "LOW PORTFOLIO RISK"
+
+    elif risk <= 5:
+
+        return "MODERATE PORTFOLIO RISK"
+
+    else:
+
+        return "HIGH PORTFOLIO RISK"
+
+
+# ============================================================
+# CAPITAL MANAGEMENT DASHBOARD
+# ============================================================
+
+def p9_render_capital_dashboard():
+
+    st.divider()
+
+    st.title(
+        "💰 PART 9 - CAPITAL & RISK MANAGEMENT"
+    )
+
+    st.caption(
+        "ADVANCED SWING PORTFOLIO ANALYSIS"
+    )
+
+    # ========================================================
+    # CAPITAL INPUT
+    # ========================================================
+
+    st.subheader(
+        "Capital Configuration"
+    )
+
+    c1, c2 = st.columns(2)
+
+    with c1:
+
+        capital = st.number_input(
+
+            "Total Trading Capital (₹)",
+
+            min_value=1000.0,
+
+            value=float(
+                st.session_state.get(
+                    "p9_capital",
+                    100000.0
+                )
+            ),
+
+            step=5000.0,
+
+            key="p9_capital_input"
+
+        )
+
+        st.session_state["p9_capital"] = capital
+
+    with c2:
+
+        risk_percent = st.number_input(
+
+            "Risk Per Trade (%)",
+
+            min_value=0.1,
+
+            max_value=5.0,
+
+            value=float(
+                st.session_state.get(
+                    "p9_risk_percent",
+                    1.0
+                )
+            ),
+
+            step=0.1,
+
+            key="p9_risk_input"
+
+        )
+
+        st.session_state["p9_risk_percent"] = risk_percent
+
+    # ========================================================
+    # SUMMARY
+    # ========================================================
+
+    summary = p9_portfolio_summary()
+
+    st.subheader(
+        "Portfolio Overview"
+    )
+
+    c1, c2, c3, c4 = st.columns(4)
+
+    c1.metric(
+
+        "Total Capital",
+
+        f'₹{summary["Capital"]:,.2f}'
+
+    )
+
+    c2.metric(
+
+        "Total Investment",
+
+        f'₹{summary["Total Investment"]:,.2f}'
+
+    )
+
+    c3.metric(
+
+        "Available Capital",
+
+        f'₹{summary["Available Capital"]:,.2f}'
+
+    )
+
+    c4.metric(
+
+        "Active Positions",
+
+        summary["Active Positions"]
+
+    )
+
+    c5, c6, c7 = st.columns(3)
+
+    c5.metric(
+
+        "Total Portfolio Risk",
+
+        f'₹{summary["Total Risk"]:,.2f}'
+
+    )
+
+    c6.metric(
+
+        "Capital Utilization",
+
+        f'{summary["Capital Used %"]}%'
+
+    )
+
+    c7.metric(
+
+        "Portfolio Risk %",
+
+        f'{summary["Portfolio Risk %"]}%'
+
+    )
+
+    # ========================================================
+    # RISK STATUS
+    # ========================================================
+
+    status = p9_risk_status()
+
+    if status == "LOW PORTFOLIO RISK":
+
+        st.success(status)
+
+    elif status == "MODERATE PORTFOLIO RISK":
+
+        st.warning(status)
+
+    else:
+
+        st.error(status)
+
+    # ========================================================
+    # POSITION REPORT
+    # ========================================================
+
+    st.divider()
+
+    st.subheader(
+        "Active Position Risk Analysis"
+    )
+
+    report = p9_calculate_risk_report()
+
+    if not report.empty:
+
+        st.dataframe(
+
+            report,
+
+            use_container_width=True,
+
+            hide_index=True
+
+        )
+
+        # ====================================================
+        # DOWNLOAD REPORT
+        # ====================================================
+
+        st.download_button(
+
+            label="📥 Download Capital Risk Report",
+
+            data=report.to_csv(
+                index=False
+            ).encode("utf-8-sig"),
+
+            file_name="ANAND_V8_3_CAPITAL_RISK_REPORT.csv",
+
+            mime="text/csv",
+
+            key="p9_capital_download"
+
+        )
+
+    else:
+
+        st.info(
+            "Active trade data is not available yet."
+        )
+
+    # ========================================================
+    # CAPITAL UTILIZATION CHART
+    # ========================================================
+
+    st.divider()
+
+    st.subheader(
+        "Capital Utilization Analysis"
+    )
+
+    chart = pd.DataFrame({
+
+        "Category": [
+
+            "Invested Capital",
+
+            "Available Capital"
+
+        ],
+
+        "Amount": [
+
+            summary["Total Investment"],
+
+            max(
+                0,
+                summary["Available Capital"]
+            )
+
+        ]
+
+    })
+
+    st.bar_chart(
+
+        chart.set_index(
+            "Category"
+        )
+
+    )
+
+    # ========================================================
+    # RISK DISCLAIMER
+    # ========================================================
+
+    st.info(
+        "Position quantities are mathematical estimates "
+        "based on the configured capital and stop-loss. "
+        "They do not account for brokerage, taxes, slippage, "
+        "price gaps or execution differences. "
+        "This module does not place orders."
+    )
+
+    st.success(
+        "PART 9 - CAPITAL & RISK MANAGEMENT LOADED"
+    )
+
+
+# ============================================================
+# RUN PART 9
+# ============================================================
+
+p9_render_capital_dashboard()
+
+
+# ============================================================
+# PART 9 COMPLETED
+# ============================================================
+# ============================================================
+# ANAND STOCK SCANNER PRO V8.3
 # PART 9 - ADVANCED STRATEGY VALIDATION DASHBOARD
 # ============================================================
 
@@ -4152,72 +4810,653 @@ if not completed_trades.empty:
 else:
 
     st.info("No completed trades available.")
+# ============================================================
+# ANAND STOCK SCANNER PRO V8.3
+# PART 10 - ADVANCED STOCK RANKING ENGINE
+# ============================================================
 
-st.divider()
 
-# --------------------------------------------------------
-# DUPLICATE TRADE AUDIT
-# --------------------------------------------------------
+# ============================================================
+# CONFIGURATION
+# ============================================================
 
-st.subheader("🔍 DUPLICATE TRADE AUDIT")
+P10_TITLE = "ADVANCED SWING STOCK RANKING"
 
-duplicate_trades = master_duplicate_audit()
+P10_TOP_LIMIT = 10
 
-if not duplicate_trades.empty:
 
-    st.error(
-        "Duplicate active trades detected. "
-        "Please review the records."
+# ============================================================
+# SAFE NUMERIC CONVERSION
+# ============================================================
+
+def p10_number(value):
+
+    try:
+
+        value = float(value)
+
+        if np.isfinite(value):
+            return value
+
+        return 0.0
+
+    except Exception:
+
+        return 0.0
+
+
+# ============================================================
+# LOAD SCAN DATA
+# ============================================================
+
+def p10_prepare_data(df):
+
+    if df is None or df.empty:
+
+        return pd.DataFrame()
+
+    data = df.copy()
+
+    required_columns = [
+
+        "Stock",
+        "Price",
+        "Entry",
+        "Stop Loss",
+        "Target 1",
+        "Target 2",
+        "RSI",
+        "Volume Ratio",
+        "Smart Score",
+        "Trend Score",
+        "Breakout Score",
+        "EMA Score",
+        "Signal"
+
+    ]
+
+    for col in required_columns:
+
+        if col not in data.columns:
+
+            return pd.DataFrame()
+
+    numeric_columns = [
+
+        "Price",
+        "Entry",
+        "Stop Loss",
+        "Target 1",
+        "Target 2",
+        "RSI",
+        "Volume Ratio",
+        "Smart Score",
+        "Trend Score",
+        "Breakout Score",
+        "EMA Score"
+
+    ]
+
+    for col in numeric_columns:
+
+        data[col] = pd.to_numeric(
+            data[col],
+            errors="coerce"
+        )
+
+    data = data.dropna(
+        subset=[
+            "Stock",
+            "Price",
+            "Smart Score"
+        ]
     )
+
+    data["Stock"] = (
+        data["Stock"]
+        .astype(str)
+        .str.upper()
+        .str.strip()
+    )
+
+    data["Signal"] = (
+        data["Signal"]
+        .astype(str)
+        .str.upper()
+        .str.strip()
+    )
+
+    data = data.drop_duplicates(
+        subset=["Stock"],
+        keep="last"
+    )
+
+    return data
+
+
+# ============================================================
+# STOCK ELIGIBILITY
+# ============================================================
+
+def p10_eligible_stocks(df):
+
+    data = p10_prepare_data(df)
+
+    if data.empty:
+
+        return pd.DataFrame()
+
+    eligible_signals = [
+
+        "BUY",
+
+        "BUY + BREAKOUT",
+
+        "BREAKOUT",
+
+        "WATCH"
+
+    ]
+
+    data = data[
+        data["Signal"].isin(
+            eligible_signals
+        )
+    ].copy()
+
+    data = data[
+        (data["Price"] > 0)
+        &
+        (data["Entry"] > data["Stop Loss"])
+        &
+        (data["Target 1"] > data["Entry"])
+        &
+        (data["Target 2"] > data["Target 1"])
+    ].copy()
+
+    return data
+
+
+# ============================================================
+# RANKING ENGINE
+# ============================================================
+
+def p10_rank_stocks(df):
+
+    data = p10_eligible_stocks(df)
+
+    if data.empty:
+
+        return pd.DataFrame()
+
+    # --------------------------------------------------------
+    # SIGNAL PRIORITY
+    # --------------------------------------------------------
+
+    signal_priority = {
+
+        "BUY + BREAKOUT": 4,
+
+        "BUY": 3,
+
+        "BREAKOUT": 2,
+
+        "WATCH": 1
+
+    }
+
+    data["Signal Priority"] = (
+        data["Signal"]
+        .map(signal_priority)
+        .fillna(0)
+    )
+
+    # --------------------------------------------------------
+    # MOMENTUM CLASSIFICATION
+    # --------------------------------------------------------
+
+    data["Momentum Status"] = np.select(
+
+        [
+
+            (
+                (data["RSI"] >= 50)
+                &
+                (data["RSI"] <= 65)
+                &
+                (data["Volume Ratio"] >= 1.5)
+            ),
+
+            (
+                (data["RSI"] >= 45)
+                &
+                (data["RSI"] <= 70)
+                &
+                (data["Volume Ratio"] >= 1.2)
+            )
+
+        ],
+
+        [
+
+            "STRONG MOMENTUM",
+
+            "GOOD MOMENTUM"
+
+        ],
+
+        default="NORMAL MOMENTUM"
+
+    )
+
+    # --------------------------------------------------------
+    # RANKING
+    # --------------------------------------------------------
+
+    data = data.sort_values(
+
+        [
+
+            "Signal Priority",
+
+            "Smart Score",
+
+            "Trend Score",
+
+            "Volume Ratio",
+
+            "RSI"
+
+        ],
+
+        ascending=[
+
+            False,
+
+            False,
+
+            False,
+
+            False,
+
+            False
+
+        ]
+
+    ).reset_index(drop=True)
+
+    data.insert(
+
+        0,
+
+        "Rank",
+
+        range(
+            1,
+            len(data) + 1
+        )
+
+    )
+
+    # --------------------------------------------------------
+    # RANKING CATEGORY
+    # --------------------------------------------------------
+
+    data["Ranking Category"] = np.select(
+
+        [
+
+            data["Rank"] <= 3,
+
+            data["Rank"] <= 5,
+
+            data["Rank"] <= 10
+
+        ],
+
+        [
+
+            "TOP 3",
+
+            "TOP 5",
+
+            "TOP 10"
+
+        ],
+
+        default="OTHER"
+
+    )
+
+    return data
+
+
+# ============================================================
+# FINAL TOP 10
+# ============================================================
+
+def p10_get_top10(df):
+
+    ranked = p10_rank_stocks(df)
+
+    if ranked.empty:
+
+        return pd.DataFrame()
+
+    return ranked.head(
+        P10_TOP_LIMIT
+    ).copy()
+
+
+# ============================================================
+# FLUOROCHEM COMPARISON
+# ============================================================
+
+def p10_fluorochem_comparison(df):
+
+    top10 = p10_get_top10(df)
+
+    if top10.empty:
+
+        return pd.DataFrame()
+
+    benchmark = top10[
+        top10["Stock"] == "FLUOROCHEM"
+    ]
+
+    if benchmark.empty:
+
+        return top10.copy()
+
+    benchmark_score = float(
+        benchmark.iloc[0]["Smart Score"]
+    )
+
+    result = top10.copy()
+
+    result["Score Difference vs FLUOROCHEM"] = (
+
+        result["Smart Score"]
+        - benchmark_score
+
+    )
+
+    result["Benchmark Status"] = np.where(
+
+        result["Stock"] == "FLUOROCHEM",
+
+        "BENCHMARK",
+
+        "COMPARISON"
+
+    )
+
+    return result
+
+
+# ============================================================
+# RANKING SUMMARY
+# ============================================================
+
+def p10_ranking_summary(df):
+
+    ranked = p10_rank_stocks(df)
+
+    if ranked.empty:
+
+        return {
+
+            "Eligible Stocks": 0,
+
+            "BUY Stocks": 0,
+
+            "Breakout Stocks": 0,
+
+            "Watch Stocks": 0,
+
+            "Top 10 Available": 0
+
+        }
+
+    return {
+
+        "Eligible Stocks": len(ranked),
+
+        "BUY Stocks": int(
+            ranked["Signal"].isin([
+                "BUY",
+                "BUY + BREAKOUT"
+            ]).sum()
+        ),
+
+        "Breakout Stocks": int(
+            (
+                ranked["Signal"]
+                == "BREAKOUT"
+            ).sum()
+        ),
+
+        "Watch Stocks": int(
+            (
+                ranked["Signal"]
+                == "WATCH"
+            ).sum()
+        ),
+
+        "Top 10 Available": min(
+            len(ranked),
+            10
+        )
+
+    }
+
+
+# ============================================================
+# CSV EXPORT
+# ============================================================
+
+def p10_download_top10(df):
+
+    top10 = p10_get_top10(df)
+
+    return top10.to_csv(
+        index=False
+    ).encode("utf-8-sig")
+
+
+# ============================================================
+# RANKING DASHBOARD
+# ============================================================
+
+def p10_render_ranking_dashboard(df):
+
+    st.divider()
+
+    st.title(
+        "🏆 PART 10 - ADVANCED SWING STOCK RANKING"
+    )
+
+    st.caption(
+        "ANAND ORIGINAL V8.3 STRATEGY - STOCK SELECTION"
+    )
+
+    top10 = p10_get_top10(df)
+
+    summary = p10_ranking_summary(df)
+
+    # ========================================================
+    # SUMMARY METRICS
+    # ========================================================
+
+    c1, c2, c3, c4 = st.columns(4)
+
+    c1.metric(
+        "Eligible Stocks",
+        summary["Eligible Stocks"]
+    )
+
+    c2.metric(
+        "BUY Stocks",
+        summary["BUY Stocks"]
+    )
+
+    c3.metric(
+        "Breakout Stocks",
+        summary["Breakout Stocks"]
+    )
+
+    c4.metric(
+        "Top 10",
+        summary["Top 10 Available"]
+    )
+
+    # ========================================================
+    # TOP 10 TABLE
+    # ========================================================
+
+    st.subheader(
+        "🥇 TOP 10 SWING STOCKS"
+    )
+
+    if top10.empty:
+
+        st.warning(
+            "Eligible swing stock data is not available."
+        )
+
+        return
+
+    display_columns = [
+
+        "Rank",
+
+        "Stock",
+
+        "Price",
+
+        "Entry",
+
+        "Stop Loss",
+
+        "Target 1",
+
+        "Target 2",
+
+        "RSI",
+
+        "Volume Ratio",
+
+        "Smart Score",
+
+        "Signal",
+
+        "Momentum Status"
+
+    ]
 
     st.dataframe(
-        duplicate_trades,
+
+        top10[display_columns],
+
         use_container_width=True,
+
         hide_index=True
+
     )
 
-else:
+    # ========================================================
+    # FLUOROCHEM COMPARISON
+    # ========================================================
 
-    st.success(
-        "No duplicate active trades detected."
+    st.divider()
+
+    st.subheader(
+        "FLUOROCHEM BENCHMARK COMPARISON"
     )
 
-st.divider()
+    comparison = p10_fluorochem_comparison(df)
 
-# --------------------------------------------------------
-# COMPLETE TRADE DATABASE
-# --------------------------------------------------------
+    if not comparison.empty:
 
-st.subheader("📚 COMPLETE TRADE HISTORY")
+        st.dataframe(
 
-all_trades = load_trade_history()
+            comparison,
 
-if not all_trades.empty:
+            use_container_width=True,
 
-    st.dataframe(
-        all_trades,
-        use_container_width=True,
-        hide_index=True
+            hide_index=True
+
+        )
+
+    # ========================================================
+    # SIGNAL DISTRIBUTION
+    # ========================================================
+
+    st.divider()
+
+    st.subheader(
+        "Signal Distribution"
     )
+
+    signal_chart = (
+        top10["Signal"]
+        .value_counts()
+        .rename_axis("Signal")
+        .reset_index(name="Stocks")
+    )
+
+    st.bar_chart(
+
+        signal_chart.set_index(
+            "Signal"
+        )
+
+    )
+
+    # ========================================================
+    # SMART SCORE CHART
+    # ========================================================
+
+    st.subheader(
+        "Smart Score Comparison"
+    )
+
+    score_chart = top10[
+        ["Stock", "Smart Score"]
+    ].set_index("Stock")
+
+    st.bar_chart(
+        score_chart
+    )
+
+    # ========================================================
+    # CSV DOWNLOAD
+    # ========================================================
+
+    st.divider()
 
     st.download_button(
-        label="📥 Download Complete Trade History",
-        data=all_trades.to_csv(
-            index=False
-        ).encode("utf-8-sig"),
-        file_name="anand_complete_trade_history.csv",
-        mime="text/csv"
+
+        label="📥 DOWNLOAD TOP 10 SWING STOCKS",
+
+        data=p10_download_top10(df),
+
+        file_name="ANAND_V8_3_TOP10_SWING_STOCKS.csv",
+
+        mime="text/csv",
+
+        key="p10_top10_download"
+
     )
 
-else:
+    st.success(
+        "PART 10 - ADVANCED RANKING ENGINE READY"
+    )
 
-    st.info("Trade history is currently empty.")
 
-============================================================
-
-PART 10 COMPLETED
-
-============================================================
+# ============================================================
+# PART 10 COMPLETED
+# ============================================================
 # ============================================================
 # ANAND STOCK SCANNER PRO V8.3
 # PART 11 - ADVANCED HISTORICAL PERFORMANCE DASHBOARD
