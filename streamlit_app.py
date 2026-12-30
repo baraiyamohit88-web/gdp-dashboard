@@ -1832,47 +1832,133 @@ with tab_ipo:
 
     st.divider()
 
-    # ======================================
-    # WATCHLIST
-    # ======================================
+#======================================
 
-    st.subheader("📋 IPO WATCHLIST")
+# WATCHLIST
+# ======================================
 
-    ipo_list = load_ipo_watchlist()
+st.subheader("📋 IPO WATCHLIST")
 
-    if ipo_list.empty:
+ipo_list = load_ipo_watchlist()
 
-        st.warning(
-            "હજુ કોઈ IPO ઉમેરાયેલો નથી. "
-            "ઉપરના ફોર્મમાં IPOની વિગતો ઉમેરો."
+if ipo_list.empty:
+
+    st.warning(
+        "હજુ કોઈ IPO ઉમેરાયેલો નથી. "
+        "ઉપરના ફોર્મમાં IPOની વિગતો ઉમેરો."
+    )
+
+else:
+
+    st.dataframe(
+        ipo_list,
+        use_container_width=True,
+        hide_index=True
+    )
+
+    st.subheader("🗑️ DELETE INDIVIDUAL IPO")
+
+    for index, row in ipo_list.iterrows():
+
+        col1, col2, col3 = st.columns([3, 2, 1])
+
+        col1.write(f"**{row['Symbol']}**")
+
+        col2.write(
+            f"Issue Price: ₹{row['Issue Price']}"
         )
 
-    else:
-
-        st.dataframe(
-            ipo_list,
-            use_container_width=True,
-            hide_index=True
-        )
-
-        if st.button(
-            "DELETE ALL IPO WATCHLIST",
-            type="secondary"
+        if col3.button(
+            "🗑️ DELETE",
+            key=f"delete_ipo_{index}",
+            use_container_width=True
         ):
 
-            save_ipo_watchlist(
-                pd.DataFrame(
-                    columns=[
-                        "Symbol",
-                        "Issue Price",
-                        "Listing Date"
-                    ]
-                )
+            ipo_list = ipo_list.drop(index).reset_index(drop=True)
+
+            save_ipo_watchlist(ipo_list)
+
+            if "ipo_results" in st.session_state:
+                del st.session_state["ipo_results"]
+
+            st.success(
+                f"{row['Symbol']} IPO સફળતાપૂર્વક Delete થયો."
             )
 
             st.rerun()
 
-        st.divider()
+    st.divider()
+
+    if st.button(
+        "DELETE ALL IPO WATCHLIST",
+        type="secondary"
+    ):
+
+        save_ipo_watchlist(
+            pd.DataFrame(
+                columns=[
+                    "Symbol",
+                    "Issue Price",
+                    "Listing Date"
+                ]
+            )
+        )
+
+        if "ipo_results" in st.session_state:
+            del st.session_state["ipo_results"]
+
+        st.rerun()
+
+    st.divider()
+
+    # ==================================
+    # SCAN IPO
+    # ==================================
+
+    if st.button(
+        "🚀 SCAN ALL IPOs",
+        type="primary",
+        use_container_width=True
+    ):
+
+        ipo_results = []
+
+        progress = st.progress(0)
+
+        status = st.empty()
+
+        total_ipo = len(ipo_list)
+
+        for index, row in ipo_list.iterrows():
+
+            status.write(
+                f"Analysing {row['Symbol']}..."
+            )
+
+            result = analyse_ipo(
+                str(row["Symbol"]),
+                float(row["Issue Price"]),
+                str(row["Listing Date"])
+            )
+
+            if result:
+                ipo_results.append(result)
+
+            progress.progress(
+                (index + 1) / total_ipo
+            )
+
+            time.sleep(0.3)
+
+        progress.empty()
+
+        status.empty()
+
+        result_df = pd.DataFrame(ipo_results)
+
+        st.session_state["ipo_results"] = result_df
+
+        st.success("IPO Scan Completed!")
 
         # ==================================
         # SCAN IPO
